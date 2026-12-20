@@ -1,0 +1,27 @@
+# 내 컴퓨터가 자료를 제때 올렸는지 확인해요.
+# 마지막 업데이트가 14시간보다 오래됐으면 "실패"로 표시 → 깃허브가 메일로 알려줘요 ("컴퓨터를 켜 주세요")
+name: 컴퓨터 켜져 있나 확인
+
+on:
+  schedule:
+    - cron: '0 1 * * *'    # 한국 10:00
+    - cron: '0 11 * * *'   # 한국 20:00
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 마지막 업데이트 시각 확인
+        run: |
+          node -e '
+            const d = require("./docs/data/campaigns.json");
+            const hours = (Date.now() - Date.parse(d.updatedAt)) / 36e5;
+            const kst = new Date(d.updatedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
+            console.log(`마지막 업데이트: ${kst} (${hours.toFixed(1)}시간 전)`);
+            if (hours > 14) {
+              console.log("::error::체험단 자료가 " + Math.floor(hours) + "시간째 업데이트되지 않았어요. 컴퓨터를 켜 두세요! (켜지면 자동으로 다시 모아요)");
+              process.exit(1);
+            }
+          '
