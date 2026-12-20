@@ -212,7 +212,7 @@ export const LINK_SITES = [
   { name: '오마이블로그', url: 'https://ohmyblog.co.kr/user/search?keyword={q}' },
   // 약관에서 수집을 금지한 곳
   { name: '리뷰노트', url: 'https://www.reviewnote.co.kr/campaigns?search={q}' },
-  { name: '클라우드리뷰', url: 'https://www.cloudreview.co.kr/search?search_keyword={q}' },
+  { name: '클라우드리뷰', url: 'https://www.cloudreview.co.kr/campaign/blog' },
   { name: '포블로그', url: 'https://4blog.net/?search={q}' },
   { name: '미블', url: 'https://www.mrblog.net/campaigns/search?query={q}', login: true },
 ];

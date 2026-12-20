@@ -80,6 +80,9 @@ async function main() {
     });
   }
 
+  // 처음 본 시각: 지난번에도 있던 글은 그대로, 새 글은 이번 시각 → 화면의 "최신 등록순"에 써요
+  const seenBefore = new Map(prev.items.map((it) => [it.key, it.firstSeen || prev.updatedAt]));
+  for (const it of items) it.firstSeen = seenBefore.get(it.key) || it.firstSeen || startedAt;
   items.sort((a, b) => (a.daysLeft ?? 999) - (b.daysLeft ?? 999));
   const data = { updatedAt: startedAt, total: items.length, sources, links: LINK_SITES, items };
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
