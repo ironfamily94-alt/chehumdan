@@ -58,6 +58,10 @@
   .comp.good{color:var(--accent)} .comp.mid{color:var(--warn)} .comp.bad{color:var(--hot)}
   .more{display:block;margin:20px auto;padding:12px 28px;border:1px solid var(--line);background:#fff;border-radius:12px;font-size:15px;cursor:pointer}
   .more[hidden]{display:none}
+  .homebox{grid-column:1/-1;background:#fff;border:1px dashed var(--accent);border-radius:var(--radius);padding:22px 16px;text-align:center;color:var(--sub);font-size:14.5px}
+  .homebox b{color:var(--ink)}
+  .homebox button{margin-top:12px;border:1px solid var(--line);background:#fbfaf7;border-radius:10px;padding:9px 16px;font-size:14px;cursor:pointer;color:var(--ink)}
+  .loading{grid-column:1/-1;text-align:center;color:var(--sub);padding:40px 0}
   .jump{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;margin:0 0 14px}
   .jump[hidden]{display:none}
   .jump-title{margin:0 0 8px;font-size:14px;color:var(--sub)}
@@ -259,10 +263,16 @@
   // ▼ 삭제 요청을 받을 메일 주소 (여기만 바꾸면 돼요)
   const CONTACT_EMAIL = '';
   const SIDO = ['서울','경기','인천','부산','대구','대전','광주','울산','세종','강원','충북','충남','전북','전남','경북','경남','제주'];
-  const PAGE = 60;
+  const NATION = '택배·전국'; // 지역이 없는 글(배송형·기자단 등) 묶음
+  const PAGE = 50; // 처음 50개만 그리고, 아래로 내리면 50개씩 더 그려요
   const $ = (id) => document.getElementById(id);
-  const state = { tab: 'find', q: '', sido: '', gu: '', cat: '', type: '', channel: '', source: '', quick: '', sort: 'deadline', onlyCount: false, shown: PAGE, mineStatus: '' };
-  let DATA = null;
+  const state = { tab: 'find', all: false, q: '', sido: '', gu: '', cat: '', type: '', channel: '', source: '', quick: '', sort: 'deadline', onlyCount: false, shown: PAGE, mineStatus: '' };
+
+  // ── 자료: 처음엔 요약(summary.json)만 받고, 지역을 고르면 그 지역 파일만 받아요 ──
+  let SUM = null;                 // 요약: 플랫폼·지역별 개수, 첫 화면 추천
+  const LOADED = new Map();       // 지역 이름 → 그 지역 글 목록
+  const LOADING = new Map();      // 지역 이름 → 받는 중(약속)
+  let ITEMS = [];                 // 지금까지 받은 글 전부
   let BYKEY = new Map();
 
   // 종류(맛집·뷰티 등)는 사이트가 따로 알려주지 않아서, 제목·제공 내용의 낱말로 짐작해요 (위에서부터 먼저 맞는 것)
@@ -303,12 +313,10 @@
     get(k, d) { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } },
     set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} },
   };
-  // 내 동네 기억하기
-  const MY = 'chehumdan.myArea';
+  const MY = 'chehumdan.myArea'; // 내 동네 기억하기
   const saveArea = () => store.set(MY, state.sido ? { sido: state.sido, gu: state.gu } : null);
   let fromMemory = false;
-  // 내 체험단: { 글키: { status, due, memo, snap:{제목·링크 등 사본}, at } }
-  const MINE_KEY = 'chehumdan.mine';
+  const MINE_KEY = 'chehumdan.mine'; // 내 체험단: { 글키: { status, due, memo, snap:{제목·링크 등 사본}, at } }
   let MINE = store.get(MINE_KEY, {});
   const saveMineList = () => store.set(MINE_KEY, MINE);
   const STATUS = ['찜', '신청함', '선정됨', '리뷰완료'];
@@ -320,6 +328,52 @@
   const daysTo = (ymd) => Math.round((Date.parse(ymd) - Date.parse(todayKst())) / 86400e3);
   const mmdd = (ymd) => ymd ? `${+ymd.slice(5, 7)}/${+ymd.slice(8, 10)}` : '';
 
+  // 줄인 배열 한 줄 → 화면에서 쓰는 글 모양으로 풀어요 (순서는 scraper/run.mjs 의 writeWebFiles 참고)
+  function decode(r, sido) {
+    const s = SUM.sources[r[1]] || {};
+    const url = String(r[10] || '');
+    const it = {
+      key: `${s.id}:${r[0]}`, source: s.id, sourceName: s.name, title: r[2], offer: r[3], region: r[4] || null,
+      sido: sido || null, type: SUM.types[r[5]] || '', channel: SUM.channels[r[6]] || '', deadline: r[7] || null,
+      applicants: r[8], recruits: r[9], url: url.startsWith('/') ? (s.home || '') + url : url,
+      firstSeen: r[11] ? new Date(r[11] * 60000).toISOString() : '',
+    };
+    it.ratio = it.applicants != null && it.recruits ? Math.round((it.applicants / it.recruits) * 10) / 10 : null;
+    it.daysLeft = it.deadline ? daysTo(it.deadline) : null;
+    it.gu = guOf(it); it.cat = guessCat(it);
+    return it;
+  }
+  const regionOf = (name) => SUM.regions.find((g) => g.name === name);
+  function loadRegion(name) {
+    if (LOADED.has(name)) return Promise.resolve();
+    if (LOADING.has(name)) return LOADING.get(name);
+    const g = regionOf(name); if (!g) return Promise.resolve();
+    const p = fetch(`data/r/${g.code}.json?v=${encodeURIComponent(SUM.updatedAt)}`).then((r) => r.json()).then((d) => {
+      const list = d.rows.map((r) => decode(r, name === NATION ? '' : name)).filter((it) => it.daysLeft == null || it.daysLeft >= 0);
+      LOADED.set(name, list); LOADING.delete(name);
+      ITEMS = [...LOADED.values()].flat();
+      BYKEY = new Map(ITEMS.map((it) => [it.key, it]));
+    }).catch((e) => { LOADING.delete(name); throw e; });
+    LOADING.set(name, p);
+    return p;
+  }
+  // 지금 화면에 필요한 지역 이름들. [] = 첫 화면(요약만)
+  function needRegions() {
+    if (state.sido) return [state.sido];
+    // 검색어에 지역 이름이 들어 있으면 그 지역만 (예: "서산" → 충남, "강남 고기" → 서울)
+    const words = state.q.trim().split(/\s+/).filter(Boolean);
+    if (words.length) {
+      const hit = new Set();
+      for (const w of words) for (const g of SUM.regions) {
+        const bare = w.replace(/(시|군|구)$/, '');
+        if (g.name === w || g.name === bare || g.gu[w] || g.gu[bare] || (bare.length >= 2 && Object.keys(g.gu).some((k) => k.replace(/(시|군|구)$/, '') === bare))) hit.add(g.name);
+      }
+      if (hit.size) return [...hit];
+    }
+    const filtering = state.all || words.length || state.cat || state.source || state.type || state.channel || state.quick || state.onlyCount || state.sort !== 'deadline';
+    return filtering ? SUM.regions.map((g) => g.name) : [];
+  }
+
   // 주소창 ?q=서산 으로 바로 검색 결과를 공유할 수 있어요
   function readUrl() {
     const p = new URLSearchParams(location.search);
@@ -330,11 +384,12 @@
     state.type = p.get('type') || '';
     state.source = p.get('src') || '';
     state.sort = p.get('sort') || 'deadline';
+    state.all = p.get('all') === '1';
     if (p.get('tab') === 'mine') state.tab = 'mine';
     // 주소에 아무 조건이 없으면, 지난번에 고른 동네를 보여줘요
     if (!p.toString()) {
       const m = store.get(MY, null);
-      if (m && SIDO.includes(m.sido)) { state.sido = m.sido; state.gu = m.gu || ''; fromMemory = true; }
+      if (m && (SIDO.includes(m.sido) || m.sido === NATION)) { state.sido = m.sido; state.gu = m.gu || ''; fromMemory = true; }
     }
   }
   function writeUrl() {
@@ -348,6 +403,7 @@
       if (state.type) p.set('type', state.type);
       if (state.source) p.set('src', state.source);
       if (state.sort !== 'deadline') p.set('sort', state.sort);
+      if (state.all && !state.sido) p.set('all', '1');
     }
     history.replaceState(null, '', p.toString() ? '?' + p : location.pathname);
   }
@@ -361,8 +417,9 @@
   // skipQuick: 맨 위 숫자 상자를 셀 때는 숫자 상자 조건만 빼고 셉니다
   function filtered(skipQuick = false) {
     const words = state.q.trim().split(/\s+/).filter(Boolean).map(norm);
-    let list = DATA.items.filter((it) => {
-      if (state.sido && it.sido !== state.sido) return false;
+    const inScope = new Set(needRegions());
+    let list = ITEMS.filter((it) => {
+      if (!inScope.has(it.sido || NATION)) return false;
       if (state.gu && it.gu !== state.gu) return false;
       if (state.cat && it.cat !== state.cat) return false;
       if (state.type && it.type !== state.type) return false;
@@ -411,6 +468,7 @@
     </article>`;
   }
 
+  let renderSeq = 0;
   function render() {
     $('findView').hidden = state.tab !== 'find';
     $('mineView').hidden = state.tab !== 'mine';
@@ -419,53 +477,75 @@
     $('mineCount').textContent = n ? `(${n})` : '';
     if (state.tab === 'mine') { renderMine(); writeUrl(); return; }
 
-    const base = filtered(true);
-    const list = state.quick ? filtered() : base;
-    renderStats(base);
-    const cut = list.slice(0, state.shown);
-    $('list').innerHTML = cut.length ? cut.map((it) => card(it)).join('') : '<div class="empty">조건에 맞는 체험단이 없어요. 검색어를 줄이거나 다른 지역을 눌러 보세요.</div>';
-    $('more').hidden = list.length <= state.shown;
-    const quickLabel = { under: '미달', soon: '3일 내 마감' }[state.quick];
-    const srcName = state.source && (DATA.sources.find((s) => s.id === state.source) || {}).name;
-    const label = [state.sido, state.gu, state.cat, srcName, quickLabel, state.q && `"${state.q}"`].filter(Boolean).join(' ');
-    $('summary').innerHTML = `${label ? esc(label) + ' ' : ''}체험단 <b>${list.length.toLocaleString()}</b>건`
-      + (fromMemory && state.sido ? `<span class="mine">📍 지난번에 고른 지역이에요 · <button type="button" id="forget">전국 보기</button></span>` : '');
-    document.querySelectorAll('#sido .chip').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === state.sido)));
+    // 고른 버튼 표시는 자료를 받기 전에도 바로 바꿔요
+    document.querySelectorAll('#sido .chip').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === state.sido && !!(state.sido || state.all))));
     document.querySelectorAll('#cat .chip').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === state.cat)));
     document.querySelectorAll('#src .chip').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === state.source)));
     renderGu();
-    // 고른 버튼이 옆으로 가려져 있으면 보이게 옮겨요
     document.querySelectorAll('#sido .chip[aria-pressed="true"], #gu .chip[aria-pressed="true"], #src .chip[aria-pressed="true"]').forEach((b) => {
       const row = b.parentElement; row.scrollLeft = Math.max(0, b.offsetLeft - row.offsetLeft - 16);
     });
-    renderPicks(list);
     renderJump();
     writeUrl();
+
+    const need = needRegions();
+    if (!need.length) { renderHome(); return; }
+    const missing = need.filter((g) => !LOADED.has(g));
+    if (missing.length) {
+      const seq = ++renderSeq;
+      const big = missing.length > 3;
+      $('summary').innerHTML = big ? '전국 자료를 불러오는 중… <small>(처음 한 번만 조금 걸려요)</small>' : `${esc(missing.join('·'))} 자료를 불러오는 중…`;
+      $('list').innerHTML = '<div class="loading">⏳ 불러오는 중…</div>'; $('more').hidden = true; $('picks').hidden = true;
+      Promise.all(missing.map(loadRegion)).then(() => { if (seq === renderSeq) render(); })
+        .catch(() => { if (seq === renderSeq) $('list').innerHTML = '<div class="empty">자료를 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.</div>'; });
+      return;
+    }
+    renderSeq++;
+    const base = filtered(true);
+    const list = state.quick ? filtered() : base;
+    renderStats(base.length, base.filter(under).length, base.filter(soon).length);
+    const cut = list.slice(0, state.shown);
+    $('list').innerHTML = cut.length ? cut.map((it) => card(it)).join('') : '<div class="empty">조건에 맞는 체험단이 없어요. 검색어를 줄이거나 다른 지역을 눌러 보세요.</div>';
+    $('more').hidden = list.length <= state.shown;
+    $('more').textContent = `더 보기 (${(list.length - state.shown).toLocaleString()}건 남음)`;
+    const quickLabel = { under: '미달', soon: '3일 내 마감' }[state.quick];
+    const srcName = state.source && (SUM.sources.find((s) => s.id === state.source) || {}).name;
+    const label = [state.sido || (state.all && !state.q ? '전국' : ''), state.gu, state.cat, srcName, quickLabel, state.q && `"${state.q}"`].filter(Boolean).join(' ');
+    $('summary').innerHTML = `${label ? esc(label) + ' ' : ''}체험단 <b>${list.length.toLocaleString()}</b>건`
+      + (fromMemory && state.sido ? `<span class="mine">📍 지난번에 고른 지역이에요 · <button type="button" id="forget">처음 화면</button></span>` : '');
+    renderPicks(list.filter((it) => it.daysLeft != null && it.daysLeft <= 3 && it.ratio != null && it.ratio <= 1.5)
+      .sort((a, b) => a.ratio - b.ratio || a.daysLeft - b.daysLeft).slice(0, 6));
   }
 
-  // 맨 위 숫자 3개: 지금 고른 지역·종류 기준. 누르면 그 글만 보여줘요 (한 번 더 누르면 해제)
-  function renderStats(base) {
-    const nUnder = base.filter(under).length, nSoon = base.filter(soon).length;
+  // 첫 화면: 요약 숫자 + 전국 추천만 보여주고, 지역을 고르면 그때 그 지역 자료를 받아요
+  function renderHome() {
+    renderSeq++;
+    const t = SUM.regions.reduce((a, g) => ({ n: a.n + g.n, under: a.under + g.under, soon: a.soon + g.soon }), { n: 0, under: 0, soon: 0 });
+    renderStats(t.n, t.under, t.soon);
+    $('summary').innerHTML = `전국 체험단 <b>${t.n.toLocaleString()}</b>건`;
+    $('list').innerHTML = `<div class="homebox">👆 <b>지역을 골라 주세요.</b><br>위의 시/도 버튼을 누르거나, 검색창에 동네 이름(예: 서산, 강남)을 쓰면<br>그 지역 체험단만 빠르게 불러와요.<br><button type="button" id="showAll">전국 전체 보기 <small>(조금 느려요)</small></button></div>`;
+    $('more').hidden = true;
+    renderPicks(SUM.picks.map((r) => decode(r, r[12])).filter((it) => it.daysLeft != null && it.daysLeft >= 0).slice(0, 6));
+  }
+
+  // 맨 위 숫자 3개. 누르면 그 글만 보여줘요 (한 번 더 누르면 해제)
+  function renderStats(nAll, nUnder, nSoon) {
     const box = (v, cls, num, text) => `<button type="button" class="stat ${cls}" data-v="${v}" aria-pressed="${state.quick === v}"><b>${num.toLocaleString()}</b><span>${text}</span></button>`;
-    $('stats').innerHTML = box('', '', base.length, '모집 중') + box('under', 'under', nUnder, '미달 (신청 < 모집)') + box('soon', 'soon', nSoon, '3일 내 마감');
+    $('stats').innerHTML = box('', '', nAll, '모집 중') + box('under', 'under', nUnder, '미달 (신청 < 모집)') + box('soon', 'soon', nSoon, '3일 내 마감');
   }
 
-  // 시/도를 고르면 그 아래 시/군/구 버튼을 보여줘요 (글 많은 순)
+  // 시/도를 고르면 그 아래 시/군/구 버튼을 보여줘요 (글 많은 순, 개수는 요약에서)
   function renderGu() {
-    if (!state.sido) { $('gu').hidden = true; $('gu').innerHTML = ''; return; }
-    const counts = {};
-    DATA.items.forEach((it) => { if (it.sido === state.sido && it.gu) counts[it.gu] = (counts[it.gu] || 0) + 1; });
-    const names = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
-    if (!names.length) { $('gu').hidden = true; return; }
+    const g = state.sido && regionOf(state.sido);
+    const names = g ? Object.keys(g.gu).sort((a, b) => g.gu[b] - g.gu[a]) : [];
+    if (!names.length) { $('gu').hidden = true; $('gu').innerHTML = ''; return; }
     $('gu').hidden = false;
     $('gu').innerHTML = [`<button type="button" class="chip" data-v="" aria-pressed="${!state.gu}">${esc(state.sido)} 전체</button>`]
-      .concat(names.map((g) => `<button type="button" class="chip" data-v="${esc(g)}" aria-pressed="${g === state.gu}">${esc(g)} ${counts[g]}</button>`)).join('');
+      .concat(names.map((n) => `<button type="button" class="chip" data-v="${esc(n)}" aria-pressed="${n === state.gu}">${esc(n)} ${g.gu[n]}</button>`)).join('');
   }
 
-  // 오늘의 추천: 지금 조건에 맞는 글 중 마감 3일 이내 + 경쟁률 1.5 이하, 경쟁률 낮은 순 6개
-  function renderPicks(list) {
-    const picks = list.filter((it) => it.daysLeft != null && it.daysLeft <= 3 && it.ratio != null && it.ratio <= 1.5)
-      .sort((a, b) => a.ratio - b.ratio || a.daysLeft - b.daysLeft).slice(0, 6);
+  // 오늘의 추천: 마감 3일 이내 + 경쟁률 1.5 이하, 경쟁률 낮은 순 6개
+  function renderPicks(picks) {
     $('picks').hidden = !picks.length;
     $('pickList').innerHTML = picks.map((it) => card(it)).join('');
   }
@@ -473,8 +553,8 @@
   // 맨 위 안내: 자동으로 못 불러오는 사이트는 링크로 둘러보게 해요 (내용은 가져오지 않고 링크만)
   // 검색어나 지역을 고르면 그 낱말로 검색한 화면으로, 아니면 그 사이트 첫 화면으로 가요
   function renderJump() {
-    const term = state.q.trim() || state.gu || state.sido;
-    const links = DATA.links || [];
+    const term = state.q.trim() || state.gu || (state.sido !== NATION ? state.sido : '');
+    const links = SUM.links || [];
     if (!links.length) { $('jump').hidden = true; return; }
     $('jump').hidden = false;
     $('jumpTitle').innerHTML = term
@@ -485,17 +565,18 @@
       const href = !l.url.includes('{q}') ? l.url : term ? l.url.replace('{q}', encodeURIComponent(term)) : new URL(l.url).origin;
       return `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(l.name)}${l.login ? ' <small>로그인 필요</small>' : ''} ↗</a>`;
     }).join('');
-    const partial = (DATA.sources || []).filter((s) => s.partial && s.id !== 'gangnam');
+    const partial = (SUM.sources || []).filter((s) => s.partial && s.id !== 'gangnam');
     $('jumpSub').innerHTML = partial.length
       ? '첫 화면 글만 가져오는 곳: ' + partial.map((s) => `<a href="${esc(s.home)}" target="_blank" rel="noopener noreferrer">${esc(s.name)}</a>`).join(' · ') + ' — 전체는 원래 사이트에서 봐 주세요.'
       : '';
   }
 
-  // ── 내 체험단 ──
+  // ── 내 체험단 (저장해 둔 사본으로 보여줘서, 지역 자료를 안 받아도 돼요) ──
   function mineItems() {
     return Object.entries(MINE).map(([key, m]) => {
       const live = BYKEY.get(key);
-      return { it: live || { ...m.snap, key }, m, gone: !live };
+      const it = live || { ...m.snap, key, daysLeft: m.snap.deadline ? daysTo(m.snap.deadline) : null };
+      return { it, m, gone: !live && it.daysLeft != null && it.daysLeft < 0 };
     });
   }
   function renderMine() {
@@ -513,13 +594,14 @@
     $('mineList').innerHTML = rows.length ? rows.map((x) => card(x.it, { gone: x.gone })).join('')
       : `<div class="empty">아직 담은 체험단이 없어요.<br>"체험단 찾기"에서 마음에 드는 글의 <b>♡ 찜</b>을 눌러 보세요.</div>`;
   }
+  const PICKMAP = new Map(); // 첫 화면 추천 카드도 찜할 수 있게
+  function findItem(key) { return BYKEY.get(key) || PICKMAP.get(key) || (MINE[key] && MINE[key].snap); }
   function snapOf(it) {
     const { title, offer, url, sourceName, source, region, type, channel, deadline, applicants, recruits, ratio } = it;
     return { title, offer, url, sourceName, source, region, type, channel, deadline, applicants, recruits, ratio };
   }
   function addMine(key, status = '찜') {
-    const it = BYKEY.get(key) || (MINE[key] && MINE[key].snap);
-    if (!it) return;
+    const it = findItem(key); if (!it) return;
     MINE[key] = { ...(MINE[key] || { due: '', memo: '' }), status, snap: snapOf(it), at: new Date().toISOString() };
     saveMineList();
   }
@@ -528,7 +610,7 @@
     if (!MINE[key]) addMine(key, '찜');
     const m = MINE[key]; if (!m) return;
     dlgKey = key;
-    const it = BYKEY.get(key) || m.snap;
+    const it = findItem(key);
     $('dlgSub').textContent = [it.sourceName, it.region, it.deadline && `모집 마감 ${mmdd(it.deadline)}`].filter(Boolean).join(' · ');
     $('dlgTitle').textContent = it.title;
     $('dlgStatus').innerHTML = STATUS.map((s) => `<button type="button" data-v="${s}" aria-pressed="${m.status === s}">${s}</button>`).join('');
@@ -539,44 +621,42 @@
     render();
   }
 
+  const reset = () => { state.shown = PAGE; };
   function buildControls() {
-    const counts = {};
-    DATA.items.forEach((it) => { if (it.sido) counts[it.sido] = (counts[it.sido] || 0) + 1; });
+    SUM.picks.forEach((r) => { const it = decode(r, r[12]); PICKMAP.set(it.key, it); });
+    const byName = Object.fromEntries(SUM.regions.map((g) => [g.name, g.n]));
     $('sido').innerHTML = [`<button type="button" class="chip" data-v="">전국</button>`]
-      .concat(SIDO.filter((s) => counts[s]).map((s) => `<button type="button" class="chip" data-v="${s}">${s} ${counts[s]}</button>`)).join('');
+      .concat([...SIDO, NATION].filter((s) => byName[s]).map((s) => `<button type="button" class="chip" data-v="${s}">${s} ${byName[s].toLocaleString()}</button>`)).join('');
     $('sido').addEventListener('click', (e) => {
       const b = e.target.closest('.chip'); if (!b) return;
       if (state.sido !== b.dataset.v) state.gu = '';
-      state.sido = b.dataset.v; state.shown = PAGE; fromMemory = false; saveArea(); render();
+      state.sido = b.dataset.v; state.all = !b.dataset.v; reset(); fromMemory = false; saveArea(); render();
     });
     $('gu').addEventListener('click', (e) => {
       const b = e.target.closest('.chip'); if (!b) return;
-      state.gu = b.dataset.v; state.shown = PAGE; fromMemory = false; saveArea(); render();
+      state.gu = b.dataset.v; reset(); fromMemory = false; saveArea(); render();
     });
-    const catCounts = {};
-    DATA.items.forEach((it) => { catCounts[it.cat] = (catCounts[it.cat] || 0) + 1; });
     $('cat').innerHTML = [`<button type="button" class="chip" data-v="">모든 종류</button>`]
-      .concat(CAT_ORDER.filter((c) => catCounts[c]).map((c) => `<button type="button" class="chip" data-v="${c}">${c}</button>`)).join('');
+      .concat(CAT_ORDER.map((c) => `<button type="button" class="chip" data-v="${c}">${c}</button>`)).join('');
     $('cat').addEventListener('click', (e) => {
       const b = e.target.closest('.chip'); if (!b) return;
-      state.cat = b.dataset.v; state.shown = PAGE; render();
+      state.cat = b.dataset.v; reset(); render();
     });
-    // 플랫폼 버튼 (글 많은 순, 개수 표시)
-    const live = {}; DATA.items.forEach((it) => { live[it.source] = (live[it.source] || 0) + 1; });
-    const srcs = DATA.sources.map((s) => ({ ...s, count: live[s.id] || 0 })).filter((s) => s.count).sort((a, b) => b.count - a.count);
-    $('src').innerHTML = [`<button type="button" class="chip" data-v="">모든 플랫폼 <small>${DATA.items.length.toLocaleString()}</small></button>`]
+    // 플랫폼 버튼 (글 많은 순, 개수는 요약에서)
+    const srcs = SUM.sources.filter((s) => s.count).sort((a, b) => b.count - a.count);
+    $('src').innerHTML = [`<button type="button" class="chip" data-v="">모든 플랫폼 <small>${SUM.total.toLocaleString()}</small></button>`]
       .concat(srcs.map((s) => `<button type="button" class="chip" data-v="${esc(s.id)}">${esc(s.name)} <small>${s.count.toLocaleString()}</small></button>`)).join('');
     $('src').addEventListener('click', (e) => {
       const b = e.target.closest('.chip'); if (!b) return;
-      state.source = b.dataset.v; state.shown = PAGE; render();
+      state.source = b.dataset.v; reset(); render();
     });
     $('stats').addEventListener('click', (e) => {
       const b = e.target.closest('.stat'); if (!b) return;
-      state.quick = state.quick === b.dataset.v ? '' : b.dataset.v; state.shown = PAGE; render();
+      state.quick = state.quick === b.dataset.v ? '' : b.dataset.v; reset(); render();
     });
-    $('summary').addEventListener('click', (e) => {
-      if (e.target.id !== 'forget') return;
-      state.sido = ''; state.gu = ''; fromMemory = false; saveArea(); state.shown = PAGE; render();
+    $('findView').addEventListener('click', (e) => {
+      if (e.target.closest('#forget')) { state.sido = ''; state.gu = ''; state.all = false; fromMemory = false; saveArea(); reset(); render(); }
+      if (e.target.closest('#showAll')) { state.all = true; reset(); render(); }
     });
     document.querySelector('.tabs').addEventListener('click', (e) => {
       const b = e.target.closest('.tab'); if (!b) return;
@@ -608,18 +688,28 @@
     $('dlg').addEventListener('close', () => { dlgKey = null; render(); });
 
     $('q').value = state.q; $('type').value = state.type; $('sort').value = state.sort;
-    $('form').addEventListener('submit', (e) => { e.preventDefault(); state.q = $('q').value; state.shown = PAGE; render(); $('q').blur(); });
-    let t; $('q').addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { state.q = $('q').value; state.shown = PAGE; render(); }, 250); });
-    for (const id of ['type', 'channel', 'sort']) $(id).addEventListener('change', () => { state[id] = $(id).value; state.shown = PAGE; render(); });
-    $('onlyCount').addEventListener('change', () => { state.onlyCount = $('onlyCount').checked; state.shown = PAGE; render(); });
+    $('form').addEventListener('submit', (e) => { e.preventDefault(); state.q = $('q').value; reset(); render(); $('q').blur(); });
+    let t; $('q').addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { state.q = $('q').value; reset(); render(); }, 350); });
+    for (const id of ['type', 'channel', 'sort']) $(id).addEventListener('change', () => { state[id] = $(id).value; reset(); render(); });
+    $('onlyCount').addEventListener('change', () => { state.onlyCount = $('onlyCount').checked; reset(); render(); });
     $('more').addEventListener('click', () => { state.shown += PAGE; render(); });
+    // 아래로 내려서 "더 보기" 버튼이 보이면 저절로 50개 더 그려요
+    // (스크롤할 때마다 버튼 위치를 확인하는 방식이라 오래된 폰에서도 동작해요)
+    let ticking = false;
+    const nearBottom = () => {
+      ticking = false;
+      const m = $('more');
+      if (m.hidden || state.tab !== 'find') return;
+      if (m.getBoundingClientRect().top < innerHeight + 600) { state.shown += PAGE; render(); }
+    };
+    addEventListener('scroll', () => { if (!ticking) { ticking = true; setTimeout(nearBottom, 120); } }, { passive: true });
   }
 
   function renderStatus(health) {
-    const t = new Date(DATA.updatedAt);
-    $('updated').innerHTML = `마지막 업데이트: <b>${t.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}</b> · 전체 ${DATA.total.toLocaleString()}건`
+    const t = new Date(SUM.updatedAt);
+    $('updated').innerHTML = `마지막 업데이트: <b>${t.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}</b> · 전체 ${SUM.total.toLocaleString()}건`
       + (health && !health.ok ? ` · <span class="ng">일부 사이트 확인 필요</span>` : '');
-    $('status').innerHTML = DATA.sources.map((s) =>
+    $('status').innerHTML = SUM.sources.map((s) =>
       `<div><span class="${s.ok ? 'ok' : 'ng'}">●</span> <a href="${esc(s.home)}" target="_blank" rel="noopener">${esc(s.name)}</a> ${s.count}건${s.partial ? ' <small>(일부만)</small>' : ''}${s.stale ? ' <small class="ng">(지난 자료)</small>' : ''}</div>`).join('');
     $('aiLink').textContent = new URL('ai.txt', location.href).href;
   }
@@ -641,21 +731,11 @@
 
   readUrl();
   Promise.all([
-    fetch('data/campaigns.json', { cache: 'no-cache' }).then((r) => r.json()),
+    fetch('data/summary.json', { cache: 'no-cache' }).then((r) => r.json()),
     fetch('data/health.json', { cache: 'no-cache' }).then((r) => r.ok ? r.json() : null).catch(() => null),
-  ]).then(([data, health]) => {
-    // 오늘(한국 날짜) 기준으로 남은 날을 다시 계산하고, 마감 지난 글은 뺀다
-    data.items = (data.items || []).filter((it) => {
-      if (!it.deadline) return true;
-      const left = daysTo(it.deadline);
-      if (Number.isNaN(left)) return true;
-      it.daysLeft = left;
-      return left >= 0;
-    });
-    data.items.forEach((it) => { it.gu = guOf(it); it.cat = guessCat(it); });
-    data.total = data.items.length;
-    DATA = data;
-    BYKEY = new Map(data.items.map((it) => [it.key, it]));
+  ]).then(([sum, health]) => {
+    SUM = sum;
+    if (state.sido && !regionOf(state.sido)) { state.sido = ''; state.gu = ''; fromMemory = false; }
     buildControls();
     render();
     renderStatus(health);

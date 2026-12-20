@@ -1,5 +1,7 @@
 // 전체 수집 실행: node scraper/run.mjs
-// 결과: docs/data/campaigns.json (웹사이트용), docs/ai.txt (AI에게 주는 용도)
+// 결과: docs/data/campaigns.json (전체 보관용·다음 수집 때 비교용)
+//       docs/data/summary.json + docs/data/r/지역코드.json (웹사이트용: 폰에서 빠르게 고른 지역만 받아요)
+//       docs/ai.txt, docs/ai/*.txt (AI에게 주는 용도)
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -88,6 +90,7 @@ async function main() {
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   fs.writeFileSync(OUT, JSON.stringify(data));
   writeAiFiles(data);
+  writeWebFiles(data);
   console.log(`\n총 ${items.length}개 저장 → ${path.relative(ROOT, OUT)}`);
 }
 
@@ -134,4 +137,61 @@ function writeAiFiles(data) {
   fs.writeFileSync(AI_OUT, out.join('\n') + '\n');
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+// ── 웹사이트용 작은 파일들 ──
+// 폰에서 처음 열 때 전체(5MB 넘음)를 받으면 느려서, 요약(summary.json)만 먼저 받고
+// 지역을 고르면 그 지역 파일(r/지역코드.json)만 받아요. 글 하나는 칸 이름 없이 배열로 줄여 저장해요:
+// [글번호, 플랫폼번호, 제목, 제공내용, 지역, 유형번호, 채널번호, 마감일, 신청자, 모집인원, 링크(사이트 주소 뒤쪽만), 처음 본 시각(분)]
+function writeWebFiles(data) {
+  const dir = path.join(ROOT, 'docs', 'data', 'r');
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  const srcIdx = new Map(data.sources.map((s, i) => [s.id, i]));
+  const types = [...new Set(data.items.map((it) => it.type || ''))];
+  const channels = [...new Set(data.items.map((it) => it.channel || ''))];
+  const today = ymd(kstNow());
+  const left = (it) => (it.deadline ? Math.round((Date.parse(it.deadline) - Date.parse(today)) / 86400000) : null);
+  const row = (it) => {
+    const home = data.sources[srcIdx.get(it.source)]?.home || '';
+    const url = home && it.url.startsWith(home + '/') ? it.url.slice(home.length) : it.url;
+    return [it.key.slice(it.source.length + 1), srcIdx.get(it.source), it.title, it.offer || '', it.region || '',
+      types.indexOf(it.type || ''), channels.indexOf(it.channel || ''), it.deadline || '', it.applicants ?? null, it.recruits ?? null,
+      url, it.firstSeen ? Math.round(Date.parse(it.firstSeen) / 60000) : 0];
+  };
+  const groups = new Map();
+  for (const it of data.items) {
+    const code = it.sido ? SIDO_CODE[it.sido] : 'nation';
+    if (!groups.has(code)) groups.set(code, { name: it.sido || '택배·전국', list: [] });
+    groups.get(code).list.push(it);
+  }
+  const under = (it) => it.applicants != null && it.recruits && it.applicants < it.recruits;
+  const soon = (it) => { const n = left(it); return n != null && n >= 0 && n <= 3; };
+  const regions = [];
+  for (const [code, g] of groups) {
+    fs.writeFileSync(path.join(dir, code + '.json'), JSON.stringify({ updatedAt: data.updatedAt, rows: g.list.map(row) }));
+    const gu = {};
+    for (const it of g.list) {
+      const p = String(it.region || '').split(' ');
+      if (p[1]) { const name = p[1].length === 1 ? p[1] + '구' : p[1]; gu[name] = (gu[name] || 0) + 1; }
+    }
+    regions.push({ name: g.name, code, n: g.list.length, under: g.list.filter(under).length, soon: g.list.filter(soon).length, gu });
+  }
+  // 첫 화면 추천: 마감 3일 이내 + 경쟁률 1.5 이하, 전국에서 12개 (지역 이름을 끝에 붙여요)
+  const picks = data.items.filter((it) => soon(it) && it.ratio != null && it.ratio <= 1.5)
+    .sort((a, b) => a.ratio - b.ratio || left(a) - left(b)).slice(0, 12)
+    .map((it) => [...row(it), it.sido || '']);
+  const summary = {
+    v: 1, updatedAt: data.updatedAt, total: data.total, types, channels, links: data.links,
+    sources: data.sources.map(({ id, name, home, partial, ok, count, stale }) => ({ id, name, home, partial, ok, count, stale })),
+    regions, picks,
+  };
+  fs.writeFileSync(path.join(ROOT, 'docs', 'data', 'summary.json'), JSON.stringify(summary));
+}
+
+// 수집 없이 웹사이트용 파일만 다시 만들기: node scraper/run.mjs --web-only
+if (process.argv.includes('--web-only')) {
+  const data = JSON.parse(fs.readFileSync(OUT, 'utf8'));
+  writeWebFiles(data);
+  console.log('웹사이트용 파일만 다시 만들었어요');
+} else {
+  main().catch((e) => { console.error(e); process.exit(1); });
+}
