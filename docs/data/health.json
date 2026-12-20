@@ -1,5 +1,56 @@
 {
- "checkedAt": "2026-12-08T05:18:05.462Z",
- "ok": true,
- "problems": []
+ "checkedAt": "2026-12-20T14:19:14.477Z",
+ "ok": false,
+ "problems": [
+  {
+   "level": "error",
+   "site": "강남맛집",
+   "msg": "https://xn--939au0g4vj8sq.net/cp/ 가져오기 실패: fetch failed"
+  },
+  {
+   "level": "warn",
+   "site": "강남맛집",
+   "msg": "이번 수집 실패로 지난번 자료를 보여주는 중"
+  },
+  {
+   "level": "error",
+   "site": "놀러와체험단",
+   "msg": "https://www.cometoplay.kr/item_list.php?page=1 가져오기 실패: fetch failed"
+  },
+  {
+   "level": "warn",
+   "site": "놀러와체험단",
+   "msg": "이번 수집 실패로 지난번 자료를 보여주는 중"
+  },
+  {
+   "level": "error",
+   "site": "링블",
+   "msg": "가져온 글이 0개 (사이트 화면이 바뀌었을 수 있음)"
+  },
+  {
+   "level": "warn",
+   "site": "링블",
+   "msg": "이번 수집 실패로 지난번 자료를 보여주는 중"
+  },
+  {
+   "level": "error",
+   "site": "서울오빠",
+   "msg": "https://www.seoulouba.co.kr/ 가져오기 실패: The operation was aborted due to timeout"
+  },
+  {
+   "level": "warn",
+   "site": "서울오빠",
+   "msg": "이번 수집 실패로 지난번 자료를 보여주는 중"
+  },
+  {
+   "level": "error",
+   "site": "모블",
+   "msg": "가져온 글이 0개 (사이트 화면이 바뀌었을 수 있음)"
+  },
+  {
+   "level": "warn",
+   "site": "모블",
+   "msg": "이번 수집 실패로 지난번 자료를 보여주는 중"
+  }
+ ]
 }
