@@ -138,8 +138,14 @@ const ALL_SITES = [
   {
     // 목록 페이지(category.php)는 사이트가 수집 금지 → 첫 화면만
     id: 'ringble', name: '링블', home: 'https://www.ringble.co.kr', partial: true,
-    collect: () => crawlPages(['https://www.ringble.co.kr/'], /number=(\d+)/,
-      ($, c) => ({ title: txt(c.card.find('a.list_title')).replace(/\.\.$/, '…'), offer: '' })),
+    // 2026-12: 사이트가 새로 바뀌었어요 (글 주소 /campaign/숫자). 지금도 첫 화면만 읽어요
+    collect: () => crawlPages(['https://www.ringble.co.kr/'], /^\/campaign\/(\d+)$/, ($, c) => {
+      const title = clean(c.card.find('h3').first().text()).replace(/\[([가-힣]+)\/([^\]]+)\]/, '[$1 $2]');
+      if (!title) return null;
+      // 글자들이 붙어 있어서(예: "오늘 마감신청 138") 칸마다 띄어 써서 넘겨요
+      const text = c.card.find('span, h3, p, b').map((i, e) => $(e).text()).get().join(' ').replace(/\[([가-힣]+)\/([^\]]+)\]/g, '[$1 $2]');
+      return { title, offer: clean(c.card.find('p.rn-o').text()), text: clean(text) };
+    }),
   },
   {
     termsBlocked: '약관: 사전 승낙 없이 정보 복제·유통 금지', // 약관-확인결과.md 참고 → 수집하지 않음
@@ -175,6 +181,7 @@ const ALL_SITES = [
       ($, c) => ({ title: txt(c.card.find('a.truncate')), offer: txt(c.card.find('a.truncate').next()) })),
   },
   {
+    blocked: '2026-12부터 자동 프로그램 접속을 막음 (브라우저로만 열림) → 바로가기 버튼으로',
     id: 'seoulouba', name: '서울오빠', home: 'https://www.seoulouba.co.kr', partial: true,
     collect: () => crawlPages(['https://www.seoulouba.co.kr/'], /campaign\/\?c=(\d+)/,
       ($, c) => ({ title: txt(c.card.find('.s_campaign_title')), offer: txt(c.card.find('.t_basic')) })),
@@ -197,7 +204,7 @@ const ALL_SITES = [
 ];
 
 // 약관에서 금지한 사이트는 빼고 수집해요
-export const SITES = ALL_SITES.filter((s) => !s.termsBlocked);
+export const SITES = ALL_SITES.filter((s) => !s.termsBlocked && !s.blocked);
 
 /**
  * 수집이 막혀 있거나 일부만 되는 사이트: 우리 화면에서 "이 사이트에서 바로 검색" 버튼으로 연결해요.
@@ -212,6 +219,7 @@ export const LINK_SITES = [
   { name: '오마이블로그', url: 'https://ohmyblog.co.kr/user/search?keyword={q}' },
   // 약관에서 수집을 금지한 곳
   { name: '리뷰노트', url: 'https://www.reviewnote.co.kr/campaigns?search={q}' },
+  { name: '서울오빠', url: 'https://www.seoulouba.co.kr/campaign/?q={q}' },
   { name: '클라우드리뷰', url: 'https://www.cloudreview.co.kr/campaign/blog' },
   { name: '포블로그', url: 'https://4blog.net/?search={q}' },
   { name: '미블', url: 'https://www.mrblog.net/campaigns/search?query={q}', login: true },
