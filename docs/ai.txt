@@ -1,27 +1,27 @@
 # 체험단 모집 목록 (AI용 안내)
-# 업데이트: 2026-12-20 23:26 (한국 시간), 전체 12853개, 플랫폼 11곳
+# 업데이트: 2026-12-20 23:39 (한국 시간), 전체 12879개, 플랫폼 10곳
 # 경쟁률 = 신청자 ÷ 모집 인원. 낮을수록 선정 가능성이 높아요. "-"는 신청자 수를 공개하지 않는 플랫폼이에요.
 # 신청은 각 줄 끝의 링크(원래 사이트)에서 해요.
 
 ## 지역별 전체 목록 (필요한 지역 파일을 열어 보세요)
-- 서울: ai/seoul.txt (3006개)
+- 서울: ai/seoul.txt (3010개)
 - 경기: ai/gyeonggi.txt (2950개)
 - 부산: ai/busan.txt (723개)
 - 경남: ai/gyeongnam.txt (632개)
-- 강원: ai/gangwon.txt (616개)
+- 강원: ai/gangwon.txt (619개)
 - 경북: ai/gyeongbuk.txt (598개)
-- 충남: ai/chungnam.txt (546개)
+- 충남: ai/chungnam.txt (547개)
 - 인천: ai/incheon.txt (516개)
+- 배송형·기자단(전국): ai/delivery.txt (508개)
 - 전남: ai/jeonnam.txt (502개)
-- 배송형·기자단(전국): ai/delivery.txt (494개)
 - 충북: ai/chungbuk.txt (438개)
-- 대구: ai/daegu.txt (391개)
+- 대구: ai/daegu.txt (394개)
 - 전북: ai/jeonbuk.txt (368개)
 - 대전: ai/daejeon.txt (340개)
 - 제주: ai/jeju.txt (283개)
 - 울산: ai/ulsan.txt (183개)
 - 광주: ai/gwangju.txt (163개)
-- 세종: ai/sejong.txt (89개)
+- 세종: ai/sejong.txt (90개)
 - 지역 미표시 방문형: ai/etc.txt (15개)
 
 ## 추천 100개: 마감 7일 이내 + 경쟁률 낮은 순 (전국)
