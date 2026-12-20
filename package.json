@@ -1,0 +1,13 @@
+{
+  "name": "chehumdan-finder",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "collect": "node scraper/run.mjs",
+    "check": "node scraper/check.mjs"
+  },
+  "dependencies": {
+    "cheerio": "^1.2.0"
+  }
+}
