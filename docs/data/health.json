@@ -1,5 +1,11 @@
 {
- "checkedAt": "2026-12-23T03:35:50.271Z",
+ "checkedAt": "2026-12-23T11:10:08.305Z",
  "ok": true,
- "problems": []
+ "problems": [
+  {
+   "level": "warn",
+   "site": "링블",
+   "msg": "지역 못 찾음: 3개 (12%)"
+  }
+ ]
 }
