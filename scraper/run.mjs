@@ -159,8 +159,10 @@ function writeWebFiles(data) {
   };
   const groups = new Map();
   for (const it of data.items) {
-    const code = it.sido ? SIDO_CODE[it.sido] : 'nation';
-    if (!groups.has(code)) groups.set(code, { name: it.sido || '택배·전국', list: [] });
+    // 배송형·기자단은 지역이 없어서 따로 묶어요 (화면의 배송형·기자단 탭이 이 파일만 받아요)
+    const [code, name] = it.type === '배송형' ? ['ship', '배송형'] : it.type === '기자단' ? ['press', '기자단']
+      : it.sido ? [SIDO_CODE[it.sido], it.sido] : ['nation', '지역 미표시'];
+    if (!groups.has(code)) groups.set(code, { name, list: [] });
     groups.get(code).list.push(it);
   }
   const under = (it) => it.applicants != null && it.recruits && it.applicants < it.recruits;
@@ -173,10 +175,12 @@ function writeWebFiles(data) {
       const p = String(it.region || '').split(' ');
       if (p[1]) { const name = p[1].length === 1 ? p[1] + '구' : p[1]; gu[name] = (gu[name] || 0) + 1; }
     }
-    regions.push({ name: g.name, code, n: g.list.length, under: g.list.filter(under).length, soon: g.list.filter(soon).length, gu });
+    const src = {};
+    for (const it of g.list) src[it.source] = (src[it.source] || 0) + 1;
+    regions.push({ name: g.name, code, src, n: g.list.length, under: g.list.filter(under).length, soon: g.list.filter(soon).length, gu });
   }
   // 첫 화면 추천: 마감 3일 이내 + 경쟁률 1.5 이하, 전국에서 12개 (지역 이름을 끝에 붙여요)
-  const picks = data.items.filter((it) => soon(it) && it.ratio != null && it.ratio <= 1.5)
+  const picks = data.items.filter((it) => it.type === '방문형' && soon(it) && it.ratio != null && it.ratio <= 1.5)
     .sort((a, b) => a.ratio - b.ratio || left(a) - left(b)).slice(0, 12)
     .map((it) => [...row(it), it.sido || '']);
   const summary = {

@@ -111,6 +111,8 @@
   .badge{font-size:12px;font-weight:700;color:#fff;background:var(--accent);padding:2px 7px;border-radius:6px}
   .badge.s2{background:#a86a00}.badge.s3{background:#c8412b}.badge.s4{background:#6b6b70}
   .due{font-size:12.5px;font-weight:700;color:var(--hot)}
+  .ann{font-size:12.5px;color:var(--sub);margin:0} .ann b{color:var(--accent)}
+  .ann.now{color:var(--hot);font-weight:700} .ann.now b{color:var(--hot)}
   .memo{font-size:12.5px;color:var(--sub);background:#fbfaf7;border-radius:8px;padding:6px 8px;margin:0;white-space:pre-wrap}
   .gone{opacity:.6}
   .mine-note{font-size:12.5px;color:var(--sub);background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:18px 0 0}
@@ -141,6 +143,8 @@
   @media (max-width:520px){
     h1{font-size:21px}.grid{grid-template-columns:1fr}
     .search{position:static}
+    .tabs{gap:0;justify-content:space-between}
+    .tab{padding:10px 4px;font-size:14px;white-space:nowrap}
     .filters select{flex:1 1 45%}
     .filters label{flex:1 1 100%}
   }
@@ -163,7 +167,9 @@
   </div>
 
   <nav class="tabs" aria-label="화면 고르기">
-    <button type="button" class="tab" data-tab="find" aria-pressed="true">🔍 체험단 찾기</button>
+    <button type="button" class="tab" data-tab="visit" aria-pressed="true">📍 방문형</button>
+    <button type="button" class="tab" data-tab="ship" aria-pressed="false">📦 배송형</button>
+    <button type="button" class="tab" data-tab="press" aria-pressed="false">✍️ 기자단</button>
     <button type="button" class="tab" data-tab="mine" aria-pressed="false">📝 내 체험단 <span id="mineCount"></span></button>
   </nav>
 
@@ -173,6 +179,7 @@
   <div class="jump" id="jump" hidden>
     <p class="jump-title" id="jumpTitle"></p>
     <div class="jump-links" id="jumpLinks"></div>
+    <p class="jump-sub" id="jumpAgg"></p>
     <p class="jump-sub" id="jumpSub"></p>
   </div>
 
@@ -186,9 +193,6 @@
     <div class="chips cats" id="cat" aria-label="종류 선택"></div>
     <div class="chips plat" id="src" aria-label="플랫폼 선택"></div>
     <div class="filters">
-      <select id="type" aria-label="유형">
-        <option value="">전체 유형</option><option>방문형</option><option>배송형</option><option>기자단</option>
-      </select>
       <select id="channel" aria-label="채널">
         <option value="">전체 채널</option><option>블로그</option><option>인스타</option><option>릴스</option><option>클립</option><option>유튜브</option>
       </select>
@@ -224,6 +228,7 @@
       <div class="dlg-head"><p class="dlg-sub" id="dlgSub"></p><button value="close" class="x" aria-label="닫기">✕</button></div>
       <h3 id="dlgTitle"></h3>
       <div class="status-btns" id="dlgStatus"></div>
+      <label class="dlg-label">당첨 발표일 <small id="dlgAnnHint"></small><input type="date" id="dlgAnn"></label>
       <label class="dlg-label">리뷰 마감일<input type="date" id="dlgDue"></label>
       <label class="dlg-label">메모<textarea id="dlgMemo" rows="3" placeholder="방문 날짜, 같이 갈 사람, 준비물, 담당자 연락처…"></textarea></label>
       <div class="dlg-foot">
@@ -248,6 +253,7 @@
       · 이 사이트는 각 체험단 사이트에 <b>공개된 모집 목록</b>을 모아 요약해서 보여줘요. 신청과 자세한 내용은 카드를 눌러 <b>원래 사이트</b>에서 확인해 주세요.<br>
       · "일부만" 표시된 사이트는 사이트 규칙상 첫 화면 등 일부 글만 가져와요.<br>
       · 경쟁률 = 신청자 ÷ 모집 인원. 낮을수록 선정될 가능성이 높아요. 신청자 수를 공개하지 않는 사이트는 "-"로 보여요.<br>
+      · <b>발표일</b>은 "모집 마감 다음 날"로 계산한 예상이에요. 정확한 날짜는 원래 사이트에서 확인해 주세요.<br>
       · 하루 몇 번 자동으로 업데이트돼요. 마감 직전 정보는 원래 사이트와 다를 수 있어요.
     </div>
     <div class="note">
@@ -263,10 +269,11 @@
   // ▼ 삭제 요청을 받을 메일 주소 (여기만 바꾸면 돼요)
   const CONTACT_EMAIL = '';
   const SIDO = ['서울','경기','인천','부산','대구','대전','광주','울산','세종','강원','충북','충남','전북','전남','경북','경남','제주'];
-  const NATION = '택배·전국'; // 지역이 없는 글(배송형·기자단 등) 묶음
+  const NATION = '지역 미표시'; // 방문형인데 지역을 알 수 없는 글 묶음
+  const TABS = { visit: '방문형', ship: '배송형', press: '기자단' }; // 배송형·기자단은 지역이 없어서 파일 하나씩만 받아요
   const PAGE = 50; // 처음 50개만 그리고, 아래로 내리면 50개씩 더 그려요
   const $ = (id) => document.getElementById(id);
-  const state = { tab: 'find', all: false, q: '', sido: '', gu: '', cat: '', type: '', channel: '', source: '', quick: '', sort: 'deadline', onlyCount: false, shown: PAGE, mineStatus: '' };
+  const state = { tab: 'visit', all: false, q: '', sido: '', gu: '', cat: '', channel: '', source: '', quick: '', sort: 'deadline', onlyCount: false, shown: PAGE, mineStatus: '' };
 
   // ── 자료: 처음엔 요약(summary.json)만 받고, 지역을 고르면 그 지역 파일만 받아요 ──
   let SUM = null;                 // 요약: 플랫폼·지역별 개수, 첫 화면 추천
@@ -287,12 +294,24 @@
     ['카페', /카페|커피|디저트|베이커리|빵|케이크|브런치|마카롱|베이크|젤라또|아이스크림|도넛|와플|크로플|티룸|음료|브레드|로스팅|라떼/],
     ['맛집', /식사권|식당|고기|갈비|삼겹|목살|닭|치킨|피자|버거|초밥|스시|횟집|회센터|국밥|라멘|라면|우동|파스타|한우|곱창|막창|족발|보쌈|찜|탕|전골|샤브|마라|양꼬치|포차|술집|이자카야|레스토랑|다이닝|쌈밥|분식|떡볶이|김밥|돈까스|돈가스|짜장|짬뽕|중식|일식|한식|양식|비스트로|오마카세|정식|백숙|순대|해장|냉면|국수|수제비|와인|맥주|오리|장어|낙지|주꾸미|쭈꾸미|해물|조개|대게|육회|스테이크|인분|면옥|식육|정육|구이|조림|생선|갈치|칵테일|혼술|안주|메뉴|어묵|핫바|2인\s*기준|2인\s*세트|포장|세트/],
   ];
-  const CAT_ORDER = ['맛집', '카페', '뷰티', '숙박', '문화', '여가', '운동', '육아', '반려동물', '배송', '기타'];
+  const CAT_ORDER = ['맛집', '카페', '뷰티', '숙박', '문화', '여가', '운동', '육아', '반려동물', '기타'];
+  // 배송형은 물건이라 종류를 따로 나눠요
+  const SHIP_CATS = [
+    ['반려동물', /반려|애견|강아지|고양이|펫|댕댕|애묘|멍멍|배변/i],
+    ['육아', /키즈|유아|아기|어린이|베이비|육아|초등|임산부|신생아|아동|기저귀|장난감|완구/],
+    ['뷰티', /화장품|클렌저|마스크 ?팩|오일팩|크림|세럼|앰플|샴푸|트리트먼트|마스크팩|시트 ?마스크|토너|로션|클렌징|선크림|쿠션|립|틴트|향수|바디워시|샤워젤|뷰티|코스메틱|스킨|네일|헤어|염색|괄사/],
+    ['건강', /영양제|비타민|유산균|오메가|홍삼|콜라겐|건강|프로틴|단백질|마그네슘|루테인|다이어트|효소|치실|칫솔|치약|안마|마사지/],
+    ['식품', /식품|간식|감자탕|카레|식초|샐러드|드레싱|율무|만두|국밥|탕수육|족발|반찬|육수|고추장|된장|간장|참기름|고구마|버섯|나물|과자|빵|떡|커피|차\b|티백|음료|주스|라떼|고기|한우|갈비|곱창|불고기|돈까스|닭|오리|새우|굴비|멸치|김치|김\b|쌀|강정|국수|라면|찌개|해장국|소스|꿀|과일|감귤|사과|배\b|딸기|고구마|견과|치즈|비스킷|초콜릿|젤리|밀키트|산지직송|특산품|\d ?(kg|g)\b|인분/i],
+    ['패션', /의류|티셔츠|셔츠|바지|원피스|자켓|패딩|신발|운동화|슬리퍼|가방|지갑|모자|양말|목걸이|귀걸이|반지|시계|안경|장갑|머플러/],
+    ['가전·디지털', /이어폰|충전|케이블|블루투스|스피커|가습기|청소기|선풍기|히터|냉장고|에어프라이어|조리기|스마트|모니터|키보드|마우스|카메라|조명|거치대|드라이기|고데기/],
+    ['생활', /탈취제|스프레이|멀티탭|아이탭|수건|침구|이불|베개|주방|냄비|프라이팬|텀블러|컵|그릇|세제|방향제|디퓨저|수납|청소|욕실|캔들|인테리어|가구|트리|우산|차량|문구|생활|홈/],
+  ];
+  const SHIP_ORDER = ['식품', '뷰티', '건강', '생활', '가전·디지털', '패션', '육아', '반려동물', '기타'];
   function guessCat(it) {
     const t = `${it.title} ${it.offer || ''}`.replace(/\[[^\]]*\]/g, ' '); // [서울 마포] 같은 지역 표시는 빼고 봐요
     if (it.type === '배송형') {
-      for (const [name, re] of CATS) if ((name === '뷰티' || name === '육아' || name === '반려동물') && re.test(t)) return name;
-      return '배송';
+      for (const [name, re] of SHIP_CATS) if (re.test(t)) return name;
+      return '기타';
     }
     for (const [name, re] of CATS) if (re.test(t)) return name;
     // 방문형인데 "3만원 체험권"처럼 금액만 적힌 글은 대부분 음식점이라 맛집으로 봐요
@@ -328,6 +347,20 @@
   const daysTo = (ymd) => Math.round((Date.parse(ymd) - Date.parse(todayKst())) / 86400e3);
   const mmdd = (ymd) => ymd ? `${+ymd.slice(5, 7)}/${+ymd.slice(8, 10)}` : '';
 
+  // 발표일: 목록에는 안 나와서 "모집 마감 다음 날"로 계산해요.
+  // (2026-12-24에 디너·택배·뷰티의여왕, 강남맛집, 링블 글 119건을 확인했더니 모두 마감 다음 날이었어요)
+  // 놀러와체험단은 발표일을 공개하지 않아서 계산하지 않아요.
+  const guessAnn = (it) => !it.deadline || it.source === 'cometoplay' ? '' : new Date(Date.parse(it.deadline) + 86400e3).toISOString().slice(0, 10);
+  const annOf = (it, m) => (m && m.ann) || guessAnn(it);
+  function annLine(it, m) {
+    const day = annOf(it, m);
+    if (!day) return it.source === 'cometoplay' ? '<p class="ann">📢 발표일은 원래 사이트에서 확인</p>' : '';
+    const n = daysTo(day), sure = m && m.ann ? '' : ' 예상';
+    const waiting = m && m.status === '신청함';
+    if (n < 0) return waiting ? `<p class="ann now">📢 발표가 났을 거예요 (${mmdd(day)}${sure}) · 확인해 보세요</p>` : '';
+    return `<p class="ann${waiting && n <= 1 ? ' now' : ''}">📢 발표 ${mmdd(day)}${sure} · <b>${n === 0 ? '오늘' : n === 1 ? '내일' : n + '일 뒤'}</b></p>`;
+  }
+
   // 줄인 배열 한 줄 → 화면에서 쓰는 글 모양으로 풀어요 (순서는 scraper/run.mjs 의 writeWebFiles 참고)
   function decode(r, sido) {
     const s = SUM.sources[r[1]] || {};
@@ -349,7 +382,7 @@
     if (LOADING.has(name)) return LOADING.get(name);
     const g = regionOf(name); if (!g) return Promise.resolve();
     const p = fetch(`data/r/${g.code}.json?v=${encodeURIComponent(SUM.updatedAt)}`).then((r) => r.json()).then((d) => {
-      const list = d.rows.map((r) => decode(r, name === NATION ? '' : name)).filter((it) => it.daysLeft == null || it.daysLeft >= 0);
+      const list = d.rows.map((r) => ({ ...decode(r, SIDO.includes(name) ? name : ''), scope: name })).filter((it) => it.daysLeft == null || it.daysLeft >= 0);
       LOADED.set(name, list); LOADING.delete(name);
       ITEMS = [...LOADED.values()].flat();
       BYKEY = new Map(ITEMS.map((it) => [it.key, it]));
@@ -357,21 +390,25 @@
     LOADING.set(name, p);
     return p;
   }
+  const visitRegions = () => SUM.regions.filter((g) => g.name === NATION || SIDO.includes(g.name));
+  // 지금 탭에 해당하는 묶음들 (개수 셀 때 써요)
+  const tabRegions = () => state.tab === 'visit' ? visitRegions() : SUM.regions.filter((g) => g.name === TABS[state.tab]);
   // 지금 화면에 필요한 지역 이름들. [] = 첫 화면(요약만)
   function needRegions() {
+    if (state.tab !== 'visit') return [TABS[state.tab]].filter(regionOf);
     if (state.sido) return [state.sido];
     // 검색어에 지역 이름이 들어 있으면 그 지역만 (예: "서산" → 충남, "강남 고기" → 서울)
     const words = state.q.trim().split(/\s+/).filter(Boolean);
     if (words.length) {
       const hit = new Set();
-      for (const w of words) for (const g of SUM.regions) {
+      for (const w of words) for (const g of visitRegions()) {
         const bare = w.replace(/(시|군|구)$/, '');
         if (g.name === w || g.name === bare || g.gu[w] || g.gu[bare] || (bare.length >= 2 && Object.keys(g.gu).some((k) => k.replace(/(시|군|구)$/, '') === bare))) hit.add(g.name);
       }
       if (hit.size) return [...hit];
     }
-    const filtering = state.all || words.length || state.cat || state.source || state.type || state.channel || state.quick || state.onlyCount || state.sort !== 'deadline';
-    return filtering ? SUM.regions.map((g) => g.name) : [];
+    const filtering = state.all || words.length || state.cat || state.source || state.channel || state.quick || state.onlyCount || state.sort !== 'deadline';
+    return filtering ? visitRegions().map((g) => g.name) : [];
   }
 
   // 주소창 ?q=서산 으로 바로 검색 결과를 공유할 수 있어요
@@ -381,11 +418,12 @@
     state.sido = p.get('sido') || '';
     state.gu = p.get('gu') || '';
     state.cat = p.get('cat') || '';
-    state.type = p.get('type') || '';
     state.source = p.get('src') || '';
     state.sort = p.get('sort') || 'deadline';
     state.all = p.get('all') === '1';
-    if (p.get('tab') === 'mine') state.tab = 'mine';
+    const oldType = { '배송형': 'ship', '기자단': 'press' }[p.get('type')] || (state.sido === '택배·전국' ? 'ship' : ''); // 예전 주소도 열리게
+    state.tab = ['ship', 'press', 'mine'].includes(p.get('tab')) ? p.get('tab') : oldType || 'visit';
+    if (state.sido && !SIDO.includes(state.sido) && state.sido !== NATION) state.sido = '';
     // 주소에 아무 조건이 없으면, 지난번에 고른 동네를 보여줘요
     if (!p.toString()) {
       const m = store.get(MY, null);
@@ -394,16 +432,15 @@
   }
   function writeUrl() {
     const p = new URLSearchParams();
-    if (state.tab === 'mine') p.set('tab', 'mine');
-    else {
+    if (state.tab !== 'visit') p.set('tab', state.tab);
+    if (state.tab !== 'mine') {
       if (state.q) p.set('q', state.q);
-      if (state.sido) p.set('sido', state.sido);
-      if (state.gu) p.set('gu', state.gu);
+      if (state.sido && state.tab === 'visit') p.set('sido', state.sido);
+      if (state.gu && state.tab === 'visit') p.set('gu', state.gu);
       if (state.cat) p.set('cat', state.cat);
-      if (state.type) p.set('type', state.type);
       if (state.source) p.set('src', state.source);
       if (state.sort !== 'deadline') p.set('sort', state.sort);
-      if (state.all && !state.sido) p.set('all', '1');
+      if (state.all && !state.sido && state.tab === 'visit') p.set('all', '1');
     }
     history.replaceState(null, '', p.toString() ? '?' + p : location.pathname);
   }
@@ -419,10 +456,9 @@
     const words = state.q.trim().split(/\s+/).filter(Boolean).map(norm);
     const inScope = new Set(needRegions());
     let list = ITEMS.filter((it) => {
-      if (!inScope.has(it.sido || NATION)) return false;
-      if (state.gu && it.gu !== state.gu) return false;
+      if (!inScope.has(it.scope)) return false;
+      if (state.gu && state.tab === 'visit' && it.gu !== state.gu) return false;
       if (state.cat && it.cat !== state.cat) return false;
-      if (state.type && it.type !== state.type) return false;
       if (state.channel && it.channel !== state.channel) return false;
       if (state.source && it.source !== state.source) return false;
       if (state.onlyCount && it.applicants == null) return false;
@@ -457,6 +493,7 @@
           <span class="dday ${!gone && it.daysLeft != null && it.daysLeft <= 2 ? 'hot' : ''}">${d}</span></div>
         <p class="title">${esc(it.title)}</p>
         ${it.offer ? `<p class="offer">${esc(it.offer)}</p>` : ''}
+        ${annLine(it, m)}
         ${due}
         ${m && m.memo ? `<p class="memo">${esc(m.memo)}</p>` : ''}
         <div class="meta"><span class="region">${esc(it.region || (it.type === '방문형' ? '지역 미표시' : '전국'))}</span><span>${counts}</span></div>
@@ -470,13 +507,16 @@
 
   let renderSeq = 0;
   function render() {
-    $('findView').hidden = state.tab !== 'find';
+    $('findView').hidden = state.tab === 'mine';
     $('mineView').hidden = state.tab !== 'mine';
     document.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === state.tab)));
     const n = Object.keys(MINE).length;
     $('mineCount').textContent = n ? `(${n})` : '';
     if (state.tab === 'mine') { renderMine(); writeUrl(); return; }
 
+    // 지역 버튼은 방문형에서만, 종류·플랫폼 버튼은 탭에 맞게
+    $('sido').hidden = state.tab !== 'visit';
+    renderTabChips();
     // 고른 버튼 표시는 자료를 받기 전에도 바로 바꿔요
     document.querySelectorAll('#sido .chip').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === state.sido && !!(state.sido || state.all))));
     document.querySelectorAll('#cat .chip').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === state.cat)));
@@ -510,9 +550,9 @@
     $('more').textContent = `더 보기 (${(list.length - state.shown).toLocaleString()}건 남음)`;
     const quickLabel = { under: '미달', soon: '3일 내 마감' }[state.quick];
     const srcName = state.source && (SUM.sources.find((s) => s.id === state.source) || {}).name;
-    const label = [state.sido || (state.all && !state.q ? '전국' : ''), state.gu, state.cat, srcName, quickLabel, state.q && `"${state.q}"`].filter(Boolean).join(' ');
+    const label = [...(state.tab === 'visit' ? [state.sido || (state.all && !state.q ? '전국' : ''), state.gu] : [TABS[state.tab]]), state.cat, srcName, quickLabel, state.q && `"${state.q}"`].filter(Boolean).join(' ');
     $('summary').innerHTML = `${label ? esc(label) + ' ' : ''}체험단 <b>${list.length.toLocaleString()}</b>건`
-      + (fromMemory && state.sido ? `<span class="mine">📍 지난번에 고른 지역이에요 · <button type="button" id="forget">처음 화면</button></span>` : '');
+      + (fromMemory && state.sido && state.tab === 'visit' ? `<span class="mine">📍 지난번에 고른 지역이에요 · <button type="button" id="forget">처음 화면</button></span>` : '');
     renderPicks(list.filter((it) => it.daysLeft != null && it.daysLeft <= 3 && it.ratio != null && it.ratio <= 1.5)
       .sort((a, b) => a.ratio - b.ratio || a.daysLeft - b.daysLeft).slice(0, 6));
   }
@@ -520,9 +560,9 @@
   // 첫 화면: 요약 숫자 + 전국 추천만 보여주고, 지역을 고르면 그때 그 지역 자료를 받아요
   function renderHome() {
     renderSeq++;
-    const t = SUM.regions.reduce((a, g) => ({ n: a.n + g.n, under: a.under + g.under, soon: a.soon + g.soon }), { n: 0, under: 0, soon: 0 });
+    const t = visitRegions().reduce((a, g) => ({ n: a.n + g.n, under: a.under + g.under, soon: a.soon + g.soon }), { n: 0, under: 0, soon: 0 });
     renderStats(t.n, t.under, t.soon);
-    $('summary').innerHTML = `전국 체험단 <b>${t.n.toLocaleString()}</b>건`;
+    $('summary').innerHTML = `전국 방문형 체험단 <b>${t.n.toLocaleString()}</b>건`;
     $('list').innerHTML = `<div class="homebox">👆 <b>지역을 골라 주세요.</b><br>위의 시/도 버튼을 누르거나, 검색창에 동네 이름(예: 서산, 강남)을 쓰면<br>그 지역 체험단만 빠르게 불러와요.<br><button type="button" id="showAll">전국 전체 보기 <small>(조금 느려요)</small></button></div>`;
     $('more').hidden = true;
     renderPicks(SUM.picks.map((r) => decode(r, r[12])).filter((it) => it.daysLeft != null && it.daysLeft >= 0).slice(0, 6));
@@ -534,9 +574,25 @@
     $('stats').innerHTML = box('', '', nAll, '모집 중') + box('under', 'under', nUnder, '미달 (신청 < 모집)') + box('soon', 'soon', nSoon, '3일 내 마감');
   }
 
+  // 종류·플랫폼 버튼: 탭마다 종류와 개수가 달라요
+  let chipsFor = '';
+  function renderTabChips() {
+    if (chipsFor === state.tab) return;
+    chipsFor = state.tab;
+    const order = state.tab === 'ship' ? SHIP_ORDER : CAT_ORDER;
+    $('cat').innerHTML = [`<button type="button" class="chip" data-v="">모든 종류</button>`]
+      .concat(order.map((c) => `<button type="button" class="chip" data-v="${c}">${c}</button>`)).join('');
+    const cnt = {}; let total = 0;
+    for (const g of tabRegions()) for (const [id, n] of Object.entries(g.src)) { cnt[id] = (cnt[id] || 0) + n; total += n; }
+    const srcs = SUM.sources.filter((s) => cnt[s.id]).sort((a, b) => cnt[b.id] - cnt[a.id]);
+    $('src').innerHTML = [`<button type="button" class="chip" data-v="">모든 플랫폼 <small>${total.toLocaleString()}</small></button>`]
+      .concat(srcs.map((s) => `<button type="button" class="chip" data-v="${esc(s.id)}">${esc(s.name)} <small>${cnt[s.id].toLocaleString()}</small></button>`)).join('');
+    $('q').placeholder = state.tab === 'visit' ? '지역이나 가게 이름 (예: 서산, 강남, 수원 고기)' : '찾는 물건이나 가게 이름';
+  }
+
   // 시/도를 고르면 그 아래 시/군/구 버튼을 보여줘요 (글 많은 순, 개수는 요약에서)
   function renderGu() {
-    const g = state.sido && regionOf(state.sido);
+    const g = state.tab === 'visit' && state.sido && regionOf(state.sido);
     const names = g ? Object.keys(g.gu).sort((a, b) => g.gu[b] - g.gu[a]) : [];
     if (!names.length) { $('gu').hidden = true; $('gu').innerHTML = ''; return; }
     $('gu').hidden = false;
@@ -553,8 +609,11 @@
   // 맨 위 안내: 자동으로 못 불러오는 사이트는 링크로 둘러보게 해요 (내용은 가져오지 않고 링크만)
   // 검색어나 지역을 고르면 그 낱말로 검색한 화면으로, 아니면 그 사이트 첫 화면으로 가요
   function renderJump() {
-    const term = state.q.trim() || state.gu || (state.sido !== NATION ? state.sido : '');
-    const links = SUM.links || [];
+    const term = state.q.trim() || (state.tab === 'visit' ? state.gu || (state.sido !== NATION ? state.sido : '') : '');
+    const links = (SUM.links || []).filter((l) => !l.agg);
+    const aggs = (SUM.links || []).filter((l) => l.agg);
+    $('jumpAgg').innerHTML = aggs.length ? '여러 체험단을 모아 보여주는 다른 사이트: '
+      + aggs.map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.name)}</a>`).join(' · ') : '';
     if (!links.length) { $('jump').hidden = true; return; }
     $('jump').hidden = false;
     $('jumpTitle').innerHTML = term
@@ -585,14 +644,15 @@
     $('mineFilter').innerHTML = ['', ...STATUS].map((s) =>
       `<button type="button" class="chip" data-v="${s}" aria-pressed="${state.mineStatus === s}">${s || '전체'} <small>${cnt(s)}</small></button>`).join('');
     const rows = all.filter((x) => !state.mineStatus || x.m.status === state.mineStatus);
-    // 리뷰 마감일이 가까운 것 → 모집 마감이 가까운 것 → 최근에 담은 것 순서
-    rows.sort((a, b) => (a.m.due || '9999').localeCompare(b.m.due || '9999') || (a.gone - b.gone)
+    // 챙길 날짜(신청함=발표일, 선정됨=리뷰 마감일)가 가까운 것 → 모집 마감이 가까운 것 → 최근에 담은 것 순서
+    const next = (x) => x.m.status === '리뷰완료' ? '9999' : (x.m.status === '신청함' ? annOf(x.it, x.m) : x.m.due) || '9998';
+    rows.sort((a, b) => next(a).localeCompare(next(b)) || (a.gone - b.gone)
       || (a.it.daysLeft ?? 999) - (b.it.daysLeft ?? 999) || String(b.m.at).localeCompare(String(a.m.at)));
     $('mineSummary').innerHTML = all.length
-      ? `담아 둔 체험단 <b>${rows.length}</b>건 · 카드의 <b>📝 상태·메모</b>로 신청함·선정됨·리뷰 마감일을 적어 두세요`
+      ? `담아 둔 체험단 <b>${rows.length}</b>건 · 카드의 <b>📝 상태·메모</b>에서 <b>신청함</b>을 누르면 발표일이 가까운 순서로 챙겨 드려요`
       : '';
     $('mineList').innerHTML = rows.length ? rows.map((x) => card(x.it, { gone: x.gone })).join('')
-      : `<div class="empty">아직 담은 체험단이 없어요.<br>"체험단 찾기"에서 마음에 드는 글의 <b>♡ 찜</b>을 눌러 보세요.</div>`;
+      : `<div class="empty">아직 담은 체험단이 없어요.<br>방문형·배송형 탭에서 마음에 드는 글의 <b>♡ 찜</b>을 눌러 보세요.</div>`;
   }
   const PICKMAP = new Map(); // 첫 화면 추천 카드도 찜할 수 있게
   function findItem(key) { return BYKEY.get(key) || PICKMAP.get(key) || (MINE[key] && MINE[key].snap); }
@@ -614,6 +674,8 @@
     $('dlgSub').textContent = [it.sourceName, it.region, it.deadline && `모집 마감 ${mmdd(it.deadline)}`].filter(Boolean).join(' · ');
     $('dlgTitle').textContent = it.title;
     $('dlgStatus').innerHTML = STATUS.map((s) => `<button type="button" data-v="${s}" aria-pressed="${m.status === s}">${s}</button>`).join('');
+    $('dlgAnn').value = annOf(it, m);
+    $('dlgAnnHint').textContent = m.ann ? '(직접 적은 날짜)' : guessAnn(it) ? '(예상이에요. 다르면 고쳐 주세요)' : '(원래 사이트에서 보고 적어 주세요)';
     $('dlgDue').value = m.due || '';
     $('dlgMemo').value = m.memo || '';
     $('dlgOpen').href = it.url;
@@ -636,16 +698,10 @@
       const b = e.target.closest('.chip'); if (!b) return;
       state.gu = b.dataset.v; reset(); fromMemory = false; saveArea(); render();
     });
-    $('cat').innerHTML = [`<button type="button" class="chip" data-v="">모든 종류</button>`]
-      .concat(CAT_ORDER.map((c) => `<button type="button" class="chip" data-v="${c}">${c}</button>`)).join('');
     $('cat').addEventListener('click', (e) => {
       const b = e.target.closest('.chip'); if (!b) return;
       state.cat = b.dataset.v; reset(); render();
     });
-    // 플랫폼 버튼 (글 많은 순, 개수는 요약에서)
-    const srcs = SUM.sources.filter((s) => s.count).sort((a, b) => b.count - a.count);
-    $('src').innerHTML = [`<button type="button" class="chip" data-v="">모든 플랫폼 <small>${SUM.total.toLocaleString()}</small></button>`]
-      .concat(srcs.map((s) => `<button type="button" class="chip" data-v="${esc(s.id)}">${esc(s.name)} <small>${s.count.toLocaleString()}</small></button>`)).join('');
     $('src').addEventListener('click', (e) => {
       const b = e.target.closest('.chip'); if (!b) return;
       state.source = b.dataset.v; reset(); render();
@@ -660,6 +716,7 @@
     });
     document.querySelector('.tabs').addEventListener('click', (e) => {
       const b = e.target.closest('.tab'); if (!b) return;
+      if (state.tab !== b.dataset.tab) { state.cat = ''; state.source = ''; state.quick = ''; state.all = false; reset(); }
       state.tab = b.dataset.tab; render(); scrollTo({ top: 0 });
     });
     $('mineFilter').addEventListener('click', (e) => {
@@ -682,15 +739,16 @@
       $('dlgStatus').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
       render();
     });
+    $('dlgAnn').addEventListener('change', () => { if (dlgKey && MINE[dlgKey]) { MINE[dlgKey].ann = $('dlgAnn').value; saveMineList(); render(); } });
     $('dlgDue').addEventListener('change', () => { if (dlgKey && MINE[dlgKey]) { MINE[dlgKey].due = $('dlgDue').value; saveMineList(); render(); } });
     $('dlgMemo').addEventListener('input', () => { if (dlgKey && MINE[dlgKey]) { MINE[dlgKey].memo = $('dlgMemo').value.slice(0, 1000); saveMineList(); } });
     $('dlgRemove').addEventListener('click', () => { if (dlgKey) { delete MINE[dlgKey]; saveMineList(); } $('dlg').close(); });
     $('dlg').addEventListener('close', () => { dlgKey = null; render(); });
 
-    $('q').value = state.q; $('type').value = state.type; $('sort').value = state.sort;
+    $('q').value = state.q; $('sort').value = state.sort;
     $('form').addEventListener('submit', (e) => { e.preventDefault(); state.q = $('q').value; reset(); render(); $('q').blur(); });
     let t; $('q').addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { state.q = $('q').value; reset(); render(); }, 350); });
-    for (const id of ['type', 'channel', 'sort']) $(id).addEventListener('change', () => { state[id] = $(id).value; reset(); render(); });
+    for (const id of ['channel', 'sort']) $(id).addEventListener('change', () => { state[id] = $(id).value; reset(); render(); });
     $('onlyCount').addEventListener('change', () => { state.onlyCount = $('onlyCount').checked; reset(); render(); });
     $('more').addEventListener('click', () => { state.shown += PAGE; render(); });
     // 아래로 내려서 "더 보기" 버튼이 보이면 저절로 50개 더 그려요
@@ -699,7 +757,7 @@
     const nearBottom = () => {
       ticking = false;
       const m = $('more');
-      if (m.hidden || state.tab !== 'find') return;
+      if (m.hidden || state.tab === 'mine') return;
       if (m.getBoundingClientRect().top < innerHeight + 600) { state.shown += PAGE; render(); }
     };
     addEventListener('scroll', () => { if (!ticking) { ticking = true; setTimeout(nearBottom, 120); } }, { passive: true });
