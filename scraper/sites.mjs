@@ -223,9 +223,6 @@ export const LINK_SITES = [
   { name: '클라우드리뷰', url: 'https://www.cloudreview.co.kr/campaign/blog' },
   { name: '포블로그', url: 'https://4blog.net/?search={q}' },
   { name: '미블', url: 'https://www.mrblog.net/campaigns/search?query={q}', login: true },
-  // 여러 체험단을 모아 보여주는 다른 사이트 (엔조잇은 약관에서 자동 수집 금지 → 링크만)
-  { name: '엔조잇', url: 'https://enjoeat.com/campaign', agg: true },
-  { name: '리뷰로거', url: 'https://reviewloger.com/', agg: true },
 ];
 
 function dedupe(list) {

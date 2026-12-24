@@ -157,6 +157,7 @@ function writeWebFiles(data) {
       types.indexOf(it.type || ''), channels.indexOf(it.channel || ''), it.deadline || '', it.applicants ?? null, it.recruits ?? null,
       url, it.firstSeen ? Math.round(Date.parse(it.firstSeen) / 60000) : 0];
   };
+  const ver = Date.now().toString(36); // 이 번호가 바뀌면 폰이 새 파일을 받아요 (같으면 저장해 둔 걸 써요)
   const groups = new Map();
   for (const it of data.items) {
     // 배송형·기자단은 지역이 없어서 따로 묶어요 (화면의 배송형·기자단 탭이 이 파일만 받아요)
@@ -169,7 +170,7 @@ function writeWebFiles(data) {
   const soon = (it) => { const n = left(it); return n != null && n >= 0 && n <= 3; };
   const regions = [];
   for (const [code, g] of groups) {
-    fs.writeFileSync(path.join(dir, code + '.json'), JSON.stringify({ updatedAt: data.updatedAt, rows: g.list.map(row) }));
+    fs.writeFileSync(path.join(dir, code + '.json'), JSON.stringify({ ver, rows: g.list.map(row) }));
     const gu = {};
     for (const it of g.list) {
       const p = String(it.region || '').split(' ');
@@ -184,7 +185,7 @@ function writeWebFiles(data) {
     .sort((a, b) => a.ratio - b.ratio || left(a) - left(b)).slice(0, 12)
     .map((it) => [...row(it), it.sido || '']);
   const summary = {
-    v: 1, updatedAt: data.updatedAt, total: data.total, types, channels, links: data.links,
+    v: 1, ver, updatedAt: data.updatedAt, total: data.total, types, channels, links: data.links,
     sources: data.sources.map(({ id, name, home, partial, ok, count, stale }) => ({ id, name, home, partial, ok, count, stale })),
     regions, picks,
   };

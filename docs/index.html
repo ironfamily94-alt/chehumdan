@@ -104,6 +104,7 @@
   .chips.plat .chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
   .chip small{opacity:.65;margin-left:2px}
   .card{position:relative;padding:0;gap:0}
+  #list .card{content-visibility:auto;contain-intrinsic-size:auto 230px} /* 화면 밖 카드는 나중에 그려서 폰이 가벼워요 */
   .card-main{display:flex;flex-direction:column;gap:7px;padding:14px 15px 10px;text-decoration:none;flex:1}
   .card-act{display:flex;gap:6px;padding:0 15px 12px}
   .card-act button{flex:1;border:1px solid var(--line);background:#fbfaf7;border-radius:9px;padding:6px 0;font-size:13px;cursor:pointer;color:var(--ink)}
@@ -179,7 +180,6 @@
   <div class="jump" id="jump" hidden>
     <p class="jump-title" id="jumpTitle"></p>
     <div class="jump-links" id="jumpLinks"></div>
-    <p class="jump-sub" id="jumpAgg"></p>
     <p class="jump-sub" id="jumpSub"></p>
   </div>
 
@@ -277,8 +277,8 @@
 
   // ── 자료: 처음엔 요약(summary.json)만 받고, 지역을 고르면 그 지역 파일만 받아요 ──
   let SUM = null;                 // 요약: 플랫폼·지역별 개수, 첫 화면 추천
-  const LOADED = new Map();       // 지역 이름 → 그 지역 글 목록
-  const LOADING = new Map();      // 지역 이름 → 받는 중(약속)
+  let LOADED = new Map();         // 지역 이름 → 그 지역 글 목록
+  let LOADING = new Map();      // 지역 이름 → 받는 중(약속)
   let ITEMS = [];                 // 지금까지 받은 글 전부
   let BYKEY = new Map();
 
@@ -344,7 +344,14 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
   const norm = (s) => String(s ?? '').toLowerCase().replace(/\s+/g, '');
   const todayKst = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
-  const daysTo = (ymd) => Math.round((Date.parse(ymd) - Date.parse(todayKst())) / 86400e3);
+  const dayMemo = new Map(); // 같은 날짜를 수천 번 계산하지 않게 기억해요
+  const daysTo = (ymd) => {
+    const now = Math.floor(Date.now() / 60000), k = dayMemo.get(ymd);
+    if (k && now - k.at < 1) return k.n;
+    const n = Math.round((Date.parse(ymd) - Date.parse(todayKst())) / 86400e3);
+    dayMemo.set(ymd, { at: now, n });
+    return n;
+  };
   const mmdd = (ymd) => ymd ? `${+ymd.slice(5, 7)}/${+ymd.slice(8, 10)}` : '';
 
   // 발표일: 목록에는 안 나와서 "모집 마감 다음 날"로 계산해요.
@@ -361,32 +368,57 @@
     return `<p class="ann${waiting && n <= 1 ? ' now' : ''}">📢 발표 ${mmdd(day)}${sure} · <b>${n === 0 ? '오늘' : n === 1 ? '내일' : n + '일 뒤'}</b></p>`;
   }
 
+  // 종류·시군구는 필요할 때만 계산해요 (수천 개를 미리 계산하면 폰이 느려져요)
+  class Item {
+    get cat() { return this._cat ??= guessCat(this); }
+    get gu() { return this._gu ??= guOf(this); }
+  }
   // 줄인 배열 한 줄 → 화면에서 쓰는 글 모양으로 풀어요 (순서는 scraper/run.mjs 의 writeWebFiles 참고)
   function decode(r, sido) {
     const s = SUM.sources[r[1]] || {};
     const url = String(r[10] || '');
-    const it = {
+    const it = Object.assign(new Item(), {
       key: `${s.id}:${r[0]}`, source: s.id, sourceName: s.name, title: r[2], offer: r[3], region: r[4] || null,
       sido: sido || null, type: SUM.types[r[5]] || '', channel: SUM.channels[r[6]] || '', deadline: r[7] || null,
       applicants: r[8], recruits: r[9], url: url.startsWith('/') ? (s.home || '') + url : url,
-      firstSeen: r[11] ? new Date(r[11] * 60000).toISOString() : '',
-    };
+      firstSeen: r[11] || 0,
+    });
     it.ratio = it.applicants != null && it.recruits ? Math.round((it.applicants / it.recruits) * 10) / 10 : null;
     it.daysLeft = it.deadline ? daysTo(it.deadline) : null;
-    it.gu = guOf(it); it.cat = guessCat(it);
     return it;
   }
   const regionOf = (name) => SUM.regions.find((g) => g.name === name);
+  // 한 번 받은 지역 파일은 폰에 저장해 두고, 새 자료가 나올 때만 다시 받아요
+  let FRESH = Promise.resolve(); // 최신 요약을 확인하는 중(약속)
+  const CACHE = 'chehumdan-data';
+  const openCache = () => (window.caches ? caches.open(CACHE).catch(() => null) : Promise.resolve(null));
+  async function regionData(code, sum) {
+    const path = `data/r/${code}.json`, url = `${path}?v=${sum.ver || encodeURIComponent(sum.updatedAt)}`;
+    const c = await openCache();
+    const hit = c && await c.match(url).catch(() => null);
+    if (hit) return hit.json();
+    await FRESH;
+    if (sum !== SUM) return null;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(res.status);
+    const text = await res.text(), d = JSON.parse(text);
+    if (c && d.ver && d.ver === sum.ver) {
+      c.delete(path, { ignoreSearch: true }).then(() => c.put(url, new Response(text, { headers: { 'content-type': 'application/json' } }))).catch(() => {});
+    }
+    return d;
+  }
   function loadRegion(name) {
     if (LOADED.has(name)) return Promise.resolve();
     if (LOADING.has(name)) return LOADING.get(name);
     const g = regionOf(name); if (!g) return Promise.resolve();
-    const p = fetch(`data/r/${g.code}.json?v=${encodeURIComponent(SUM.updatedAt)}`).then((r) => r.json()).then((d) => {
-      const list = d.rows.map((r) => ({ ...decode(r, SIDO.includes(name) ? name : ''), scope: name })).filter((it) => it.daysLeft == null || it.daysLeft >= 0);
-      LOADED.set(name, list); LOADING.delete(name);
+    const sum = SUM, loading = LOADING;
+    const p = regionData(g.code, sum).then((d) => {
+      if (sum !== SUM || !d) return; // 받는 사이에 새 자료가 나왔으면 버리고, 화면이 새 것을 다시 받아요
+      const list = d.rows.map((r) => { const it = decode(r, SIDO.includes(name) ? name : ''); it.scope = name; return it; }).filter((it) => it.daysLeft == null || it.daysLeft >= 0);
+      LOADED.set(name, list); loading.delete(name);
       ITEMS = [...LOADED.values()].flat();
       BYKEY = new Map(ITEMS.map((it) => [it.key, it]));
-    }).catch((e) => { LOADING.delete(name); throw e; });
+    }).catch((e) => { loading.delete(name); throw e; });
     LOADING.set(name, p);
     return p;
   }
@@ -473,7 +505,7 @@
     const dl = (it) => it.daysLeft ?? 999;
     if (state.sort === 'ratio') list.sort((a, b) => (a.ratio ?? 999) - (b.ratio ?? 999) || dl(a) - dl(b));
     else if (state.sort === 'pick') list.sort((a, b) => score(a) - score(b));
-    else if (state.sort === 'new') list.sort((a, b) => String(b.firstSeen || '').localeCompare(String(a.firstSeen || '')) || idNum(b) - idNum(a));
+    else if (state.sort === 'new') list.sort((a, b) => b.firstSeen - a.firstSeen || idNum(b) - idNum(a));
     else list.sort((a, b) => dl(a) - dl(b) || (a.ratio ?? 999) - (b.ratio ?? 999));
     return list;
   }
@@ -505,13 +537,36 @@
     </article>`;
   }
 
+  // 더 보기: 이미 그린 글은 그대로 두고 다음 50개만 이어 붙여요
+  let LAST = [];
+  function moreButton() {
+    $('more').hidden = LAST.length <= state.shown;
+    $('more').textContent = `더 보기 (${(LAST.length - state.shown).toLocaleString()}건 남음)`;
+  }
+  function showMore() {
+    const from = state.shown;
+    state.shown += PAGE;
+    $('list').insertAdjacentHTML('beforeend', LAST.slice(from, state.shown).map((it) => card(it)).join(''));
+    moreButton();
+  }
+  function showCount() {
+    const n = Object.keys(MINE).length;
+    $('mineCount').textContent = n ? `(${n})` : '';
+  }
+  // 찜을 누르면 그 카드만 다시 그려요
+  function refreshCard(key) {
+    showCount();
+    document.querySelectorAll('#findView [data-act="heart"]').forEach((b) => {
+      if (b.dataset.key === key) b.closest('.card').outerHTML = card(findItem(key));
+    });
+  }
+
   let renderSeq = 0;
   function render() {
     $('findView').hidden = state.tab === 'mine';
     $('mineView').hidden = state.tab !== 'mine';
     document.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === state.tab)));
-    const n = Object.keys(MINE).length;
-    $('mineCount').textContent = n ? `(${n})` : '';
+    showCount();
     if (state.tab === 'mine') { renderMine(); writeUrl(); return; }
 
     // 지역 버튼은 방문형에서만, 종류·플랫폼 버튼은 탭에 맞게
@@ -546,8 +601,8 @@
     renderStats(base.length, base.filter(under).length, base.filter(soon).length);
     const cut = list.slice(0, state.shown);
     $('list').innerHTML = cut.length ? cut.map((it) => card(it)).join('') : '<div class="empty">조건에 맞는 체험단이 없어요. 검색어를 줄이거나 다른 지역을 눌러 보세요.</div>';
-    $('more').hidden = list.length <= state.shown;
-    $('more').textContent = `더 보기 (${(list.length - state.shown).toLocaleString()}건 남음)`;
+    LAST = list;
+    moreButton();
     const quickLabel = { under: '미달', soon: '3일 내 마감' }[state.quick];
     const srcName = state.source && (SUM.sources.find((s) => s.id === state.source) || {}).name;
     const label = [...(state.tab === 'visit' ? [state.sido || (state.all && !state.q ? '전국' : ''), state.gu] : [TABS[state.tab]]), state.cat, srcName, quickLabel, state.q && `"${state.q}"`].filter(Boolean).join(' ');
@@ -611,9 +666,6 @@
   function renderJump() {
     const term = state.q.trim() || (state.tab === 'visit' ? state.gu || (state.sido !== NATION ? state.sido : '') : '');
     const links = (SUM.links || []).filter((l) => !l.agg);
-    const aggs = (SUM.links || []).filter((l) => l.agg);
-    $('jumpAgg').innerHTML = aggs.length ? '여러 체험단을 모아 보여주는 다른 사이트: '
-      + aggs.map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.name)}</a>`).join(' · ') : '';
     if (!links.length) { $('jump').hidden = true; return; }
     $('jump').hidden = false;
     $('jumpTitle').innerHTML = term
@@ -684,11 +736,15 @@
   }
 
   const reset = () => { state.shown = PAGE; };
-  function buildControls() {
+  // 요약이 새로 오면 바뀌는 버튼들 (지역 개수 등)
+  function buildChips() {
+    chipsFor = '';
     SUM.picks.forEach((r) => { const it = decode(r, r[12]); PICKMAP.set(it.key, it); });
     const byName = Object.fromEntries(SUM.regions.map((g) => [g.name, g.n]));
     $('sido').innerHTML = [`<button type="button" class="chip" data-v="">전국</button>`]
       .concat([...SIDO, NATION].filter((s) => byName[s]).map((s) => `<button type="button" class="chip" data-v="${s}">${s} ${byName[s].toLocaleString()}</button>`)).join('');
+  }
+  function buildControls() {
     $('sido').addEventListener('click', (e) => {
       const b = e.target.closest('.chip'); if (!b) return;
       if (state.sido !== b.dataset.v) state.gu = '';
@@ -728,9 +784,9 @@
       const b = e.target.closest('.card-act button'); if (!b) return;
       const key = b.dataset.key;
       if (b.dataset.act === 'heart') {
-        if (MINE[key]) { if (MINE[key].status !== '찜' || MINE[key].memo || MINE[key].due) { openDialog(key); return; } delete MINE[key]; saveMineList(); }
+        if (MINE[key]) { if (MINE[key].status !== '찜' || MINE[key].memo || MINE[key].due) { openDialog(key); return; } const it = findItem(key); PICKMAP.set(key, it); delete MINE[key]; saveMineList(); }
         else addMine(key, '찜');
-        render();
+        if (state.tab === 'mine') render(); else refreshCard(key);
       } else openDialog(key);
     });
     $('dlgStatus').addEventListener('click', (e) => {
@@ -750,7 +806,7 @@
     let t; $('q').addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { state.q = $('q').value; reset(); render(); }, 350); });
     for (const id of ['channel', 'sort']) $(id).addEventListener('change', () => { state[id] = $(id).value; reset(); render(); });
     $('onlyCount').addEventListener('change', () => { state.onlyCount = $('onlyCount').checked; reset(); render(); });
-    $('more').addEventListener('click', () => { state.shown += PAGE; render(); });
+    $('more').addEventListener('click', showMore);
     // 아래로 내려서 "더 보기" 버튼이 보이면 저절로 50개 더 그려요
     // (스크롤할 때마다 버튼 위치를 확인하는 방식이라 오래된 폰에서도 동작해요)
     let ticking = false;
@@ -758,7 +814,7 @@
       ticking = false;
       const m = $('more');
       if (m.hidden || state.tab === 'mine') return;
-      if (m.getBoundingClientRect().top < innerHeight + 600) { state.shown += PAGE; render(); }
+      if (m.getBoundingClientRect().top < innerHeight + 900) showMore();
     };
     addEventListener('scroll', () => { if (!ticking) { ticking = true; setTimeout(nearBottom, 120); } }, { passive: true });
   }
@@ -788,16 +844,31 @@
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
   readUrl();
-  Promise.all([
-    fetch('data/summary.json', { cache: 'no-cache' }).then((r) => r.json()),
-    fetch('data/health.json', { cache: 'no-cache' }).then((r) => r.ok ? r.json() : null).catch(() => null),
-  ]).then(([sum, health]) => {
+  // 지난번에 받은 요약이 있으면 바로 보여주고, 그 사이에 최신 요약을 확인해요
+  const SUMKEY = 'chehumdan.summary', FORMAT = 1;
+  let health = null, ready = false;
+  async function useSummary(sum) {
+    const first = !SUM;
     SUM = sum;
     if (state.sido && !regionOf(state.sido)) { state.sido = ''; state.gu = ''; fromMemory = false; }
-    buildControls();
-    render();
+    LOADED = new Map(); LOADING = new Map();
+    buildChips();
+    if (!ready) { ready = true; buildControls(); }
     renderStatus(health);
-  }).catch(() => { $('summary').textContent = '자료를 불러오지 못했어요. 잠시 후 새로고침해 주세요.'; });
+    // 이미 목록을 보고 있었다면, 새 자료를 다 받은 뒤에 한 번에 바꿔요 (화면이 깜빡이지 않게)
+    if (!first && state.tab !== 'mine') await Promise.all(needRegions().map(loadRegion)).catch(() => {});
+    if (sum === SUM) render();
+  }
+  const saved = store.get(SUMKEY, null);
+  const fresh = fetch('data/summary.json', { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  FRESH = fresh.then((sum) => {
+    if (sum.v !== FORMAT && !sessionStorage.getItem('chehumdan.reload')) { sessionStorage.setItem('chehumdan.reload', '1'); location.reload(); return; }
+    if (SUM && SUM.ver && SUM.ver === sum.ver) return;
+    store.set(SUMKEY, sum);
+    useSummary(sum); // 여기서 기다리지 않아요 (지역 파일이 이 약속을 기다리니까)
+  }).catch(() => { if (!SUM) $('summary').textContent = '자료를 불러오지 못했어요. 잠시 후 새로고침해 주세요.'; });
+  if (saved && saved.v === FORMAT && saved.ver) { try { useSummary(saved); } catch { store.set(SUMKEY, null); } }
+  fetch('data/health.json', { cache: 'no-cache' }).then((r) => r.ok ? r.json() : null).then((h) => { health = h; if (SUM) renderStatus(h); }).catch(() => {});
 })();
 </script>
 </body>
