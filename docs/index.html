@@ -599,17 +599,22 @@
     const base = filtered(true);
     const list = state.quick ? filtered() : base;
     renderStats(base.length, base.filter(under).length, base.filter(soon).length);
-    const cut = list.slice(0, state.shown);
-    $('list').innerHTML = cut.length ? cut.map((it) => card(it)).join('') : '<div class="empty">조건에 맞는 체험단이 없어요. 검색어를 줄이거나 다른 지역을 눌러 보세요.</div>';
-    LAST = list;
+    // 추천에 나온 글은 아래 목록에서 빼요 (같은 글이 두 번 보이지 않게)
+    const picks = list.filter((it) => it.daysLeft != null && it.daysLeft <= 3 && it.ratio != null && it.ratio <= 1.5)
+      .sort((a, b) => a.ratio - b.ratio || a.daysLeft - b.daysLeft).slice(0, 6);
+    renderPicks(picks);
+    const picked = new Set(picks.map((it) => it.key));
+    const rest = list.filter((it) => !picked.has(it.key));
+    const cut = rest.slice(0, state.shown);
+    $('list').innerHTML = cut.length ? cut.map((it) => card(it)).join('')
+      : picks.length ? '<div class="empty">조건에 맞는 글은 위의 추천이 전부예요.</div>' : '<div class="empty">조건에 맞는 체험단이 없어요. 검색어를 줄이거나 다른 지역을 눌러 보세요.</div>';
+    LAST = rest;
     moreButton();
     const quickLabel = { under: '미달', soon: '3일 내 마감' }[state.quick];
     const srcName = state.source && (SUM.sources.find((s) => s.id === state.source) || {}).name;
     const label = [...(state.tab === 'visit' ? [state.sido || (state.all && !state.q ? '전국' : ''), state.gu] : [TABS[state.tab]]), state.cat, srcName, quickLabel, state.q && `"${state.q}"`].filter(Boolean).join(' ');
     $('summary').innerHTML = `${label ? esc(label) + ' ' : ''}체험단 <b>${list.length.toLocaleString()}</b>건`
       + (fromMemory && state.sido && state.tab === 'visit' ? `<span class="mine">📍 지난번에 고른 지역이에요 · <button type="button" id="forget">처음 화면</button></span>` : '');
-    renderPicks(list.filter((it) => it.daysLeft != null && it.daysLeft <= 3 && it.ratio != null && it.ratio <= 1.5)
-      .sort((a, b) => a.ratio - b.ratio || a.daysLeft - b.daysLeft).slice(0, 6));
   }
 
   // 첫 화면: 요약 숫자 + 전국 추천만 보여주고, 지역을 고르면 그때 그 지역 자료를 받아요
