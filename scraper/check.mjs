@@ -10,7 +10,7 @@ const DATA = path.join(ROOT, 'docs', 'data', 'campaigns.json');
 const HEALTH = path.join(ROOT, 'docs', 'data', 'health.json');
 
 // 사이트별 "이 정도는 나와야 정상" 최소 개수 (첫 수집 결과의 약 1/3)
-const MIN_COUNT = { reviewnote: 5, seoulouba: 10, reviewplace: 5, storyn: 3, modublog: 10, dinnerqueen: 3000, tqueens: 40, bqueens: 40, gangnam: 1200, cometoplay: 100, '4blog': 120, ringble: 10, cloudreview: 400, gaboja: 5, mrblog: 10 };
+const MIN_COUNT = { reviewnote: 5, seoulouba: 10, reviewplace: 5, storyn: 3, modublog: 10, dinnerqueen: 3000, tqueens: 40, bqueens: 40, gangnam: 1200, cometoplay: 100, odiya: 150, '4blog': 120, ringble: 10, cloudreview: 400, gaboja: 5, mrblog: 10 };
 
 const d = JSON.parse(fs.readFileSync(DATA, 'utf8'));
 const problems = []; // { level: 'error'|'warn', site, msg }

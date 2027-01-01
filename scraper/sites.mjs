@@ -77,6 +77,37 @@ const queenPick = ($, c) => {
   return { title, offer: txt(c.card.find('p.ellipsis.color-placeholder')) };
 };
 
+// 어디야: 글 상자가 링크가 아니라 "누르면 이동"으로 돼 있어서 따로 읽어요. 모집 중인 글(status-10)만 담아요
+async function collectOdiya() {
+  const items = new Map();
+  const CATS = { 829: '방문형', 832: '방문형', 1016: '배송형', 834: '기자단', 1023: '방문형' }; // 맛집, 체험, 제품, 기자단, 사진촬영만
+  for (const [cat, type] of Object.entries(CATS)) {
+    for (let start = 0; start < 85 * 30; start += 85) { // 한 쪽에 85개. 모집 중인 글이 먼저 나와요
+      const $ = await fetchDoc(`https://odiya.kr/category.php?start=${start}&category=${cat}`);
+      let fresh = 0;
+      $('.rows_margin').each((_, e) => {
+        const el = $(e);
+        if (!el.find('.odiya-status-icon.odiya-status-10').length) return;
+        const m = (el.html() || '').match(/detail\.php\?number=(\d+)&(?:amp;)?category=(\d+)/);
+        const cut = (t) => clean(t).replace(/\.{3}$/, '').trim();
+        const title = cut(el.find('strong[style*="line-height"]').first().text()).replace(/\] *\+ */, '] ');
+        if (!m || !title || items.has(m[1])) return;
+        fresh++;
+        const offer = cut(el.find('td.font_14').first().text());
+        const dday = clean(el.find('.odiya-status-dday').first().text());
+        const counts = clean(el.find('td.font_15').first().text());
+        items.set(m[1], {
+          id: m[1], url: `https://odiya.kr/detail.php?number=${m[1]}&category=${m[2]}`,
+          title, offer: offer === title ? '' : offer, text: `${type} ${dday} ${counts}`,
+        });
+      });
+      await sleep(PAUSE);
+      if (!fresh) break;
+    }
+  }
+  return [...items.values()];
+}
+
 const ALL_SITES = [
   {
     id: 'dinnerqueen', name: '디너의여왕', home: 'https://dinnerqueen.net',
@@ -122,6 +153,7 @@ const ALL_SITES = [
       ($, c) => ({ title: txt(c.card.find('.it_name')), offer: txt(c.card.find('.it_description')) }),
     ),
   },
+  { id: 'odiya', name: '어디야', home: 'https://odiya.kr', collect: collectOdiya }, // 2027-01-01 추가
   {
     termsBlocked: '약관: 크롤러로 캠페인 목록 수집 금지', // 약관-확인결과.md 참고 → 수집하지 않음
     id: '4blog', name: '포블로그', home: 'https://4blog.net', partial: true,
@@ -223,6 +255,8 @@ export const LINK_SITES = [
   { name: '클라우드리뷰', url: 'https://www.cloudreview.co.kr/campaign/blog' },
   { name: '포블로그', url: 'https://4blog.net/?search={q}' },
   { name: '미블', url: 'https://www.mrblog.net/campaigns/search?query={q}', login: true },
+  { name: '체허미', url: 'https://chehumy.io/review_search_list.php?keyword={q}' },
+  { name: '후키', url: 'https://www.huki.co.kr/theme/huki/skin/board/gallery/search.php?stx={q}' },
 ];
 
 function dedupe(list) {
