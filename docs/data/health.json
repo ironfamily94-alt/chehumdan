@@ -1,5 +1,21 @@
 {
- "checkedAt": "2027-01-01T07:46:56.699Z",
- "ok": true,
- "problems": []
+ "checkedAt": "2027-01-02T04:15:22.610Z",
+ "ok": false,
+ "problems": [
+  {
+   "level": "error",
+   "site": "디너의여왕",
+   "msg": "https://dinnerqueen.net/taste?page=203 가져오기 실패: fetch failed"
+  },
+  {
+   "level": "warn",
+   "site": "디너의여왕",
+   "msg": "이번 수집 실패로 지난번 자료를 보여주는 중"
+  },
+  {
+   "level": "warn",
+   "site": "뷰티의여왕",
+   "msg": "글 수가 평소보다 적어요 (30개, 기준 40개)"
+  }
+ ]
 }
